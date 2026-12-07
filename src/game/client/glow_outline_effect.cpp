@@ -26,11 +26,23 @@ ConVar glow_outline_effect_dim( "glow_outline_dim", "1.0f", GLOW_FCVAR_FLAGS, ""
 ConVar glow_outline_effect_luminance( "glow_outline_luminance", "0.8f", GLOW_FCVAR_FLAGS, "" );
 
 // Safety net only. 0 = unlimited (default) so normal visuals are unchanged.
-// Game-side unitglow.py already budgets unit team-color glows; this ConVar is
-// for accidental runaway registrations from other systems.
+// Game-side unitglow.py already budgets unit team-color glows (studio→icons above 40);
+// this ConVar is for accidental runaway registrations from other systems.
 ConVar glow_outline_max_draw( "glow_outline_max_draw", "0", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
 
+// 0 = classic bloom outline (looks best, ~2x model draws + blur)
+// 1 = colored wireframe silhouette (1x cheaper model draw, no blur)
+// 2 = auto: classic below glow_outline_auto_threshold, wireframe above
+ConVar glow_outline_style( "glow_outline_style", "2", GLOW_FCVAR_FLAGS,
+	"Glow style: 0=classic bloom, 1=wireframe, 2=auto (classic until threshold)." );
+ConVar glow_outline_auto_threshold( "glow_outline_auto_threshold", "24", GLOW_FCVAR_FLAGS,
+	"When glow_outline_style=2, switch to wireframe if at least this many glow objects are drawn." );
+ConVar glow_outline_half_res( "glow_outline_half_res", "1", GLOW_FCVAR_FLAGS,
+	"Render classic bloom glow models at half resolution before blur (cheaper, similar look)." );
+
 CGlowObjectManager g_GlowObjectManager;
+
+static bool s_bGlowDrawWireframe = false;
 
 void CGlowObjectManager::RenderGlowEffects( const CViewSetup *pSetup, int nSplitScreenSlot )
 {
@@ -79,15 +91,25 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 
 	ITexture *pRtFullFrame = materials->FindTexture( FULL_FRAME_TEXTURE, TEXTURE_GROUP_RENDER_TARGET );
 
+	int nGlowRtWidth = pSetup->width;
+	int nGlowRtHeight = pSetup->height;
 	if ( IsX360() )
 	{
 		ITexture *pRtGlowTexture360 = materials->FindTexture( "_rt_Glows360", TEXTURE_GROUP_RENDER_TARGET );
-
-		SetRenderTargetAndViewPort( pRtGlowTexture360, GLOW_360_RT_WIDTH, GLOW_360_RT_HEIGHT );
+		nGlowRtWidth = GLOW_360_RT_WIDTH;
+		nGlowRtHeight = GLOW_360_RT_HEIGHT;
+		SetRenderTargetAndViewPort( pRtGlowTexture360, nGlowRtWidth, nGlowRtHeight );
 	}
 	else
 	{
-		SetRenderTargetAndViewPort( pRtFullFrame, pSetup->width, pSetup->height );
+		// Half-res color pass: models are still drawn once, but into a smaller RT.
+		// The existing quarter-res blur softens the result so the look stays close.
+		if ( glow_outline_half_res.GetBool() )
+		{
+			nGlowRtWidth = MAX( 1, pSetup->width / 2 );
+			nGlowRtHeight = MAX( 1, pSetup->height / 2 );
+		}
+		SetRenderTargetAndViewPort( pRtFullFrame, nGlowRtWidth, nGlowRtHeight );
 	}
 	
 	pRenderContext->ClearColor3ub( 0, 0, 0 );
@@ -155,12 +177,76 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 {
 	static bool s_bFirstPass = true;
 
+	const int nMaxDraw = glow_outline_max_draw.GetInt();
+	int iNumGlowObjects = 0;
+	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++i )
+	{
+		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
+			continue;
+		++iNumGlowObjects;
+		if ( nMaxDraw > 0 && iNumGlowObjects >= nMaxDraw )
+			break;
+	}
+	if ( iNumGlowObjects <= 0 )
+		return;
+
+	// Choose style. Wireframe skips the solid color RT + gaussian blur (~half the work).
+	int nStyle = glow_outline_style.GetInt();
+	if ( nStyle == 2 )
+	{
+		nStyle = ( iNumGlowObjects >= glow_outline_auto_threshold.GetInt() ) ? 1 : 0;
+	}
+	s_bGlowDrawWireframe = ( nStyle == 1 );
+
+	IMaterial *pMatGlowColor = materials->FindMaterial( "dev/glow_color", TEXTURE_GROUP_OTHER, true );
+
+	if ( s_bGlowDrawWireframe )
+	{
+		//===========================================================================//
+		// Cheap path: one colored wireframe draw per glow object. Depth-tested so    //
+		// outlines don't punch through buildings (through-wall markers stay in       //
+		// unitglow.py sprite/icons). No duplicate solid pass, no blur.               //
+		//===========================================================================//
+		Vector vOrigColor;
+		render->GetColorModulation( vOrigColor.Base() );
+		float flOrigBlend = render->GetBlend();
+
+		g_pStudioRender->ForcedMaterialOverride( pMatGlowColor );
+		pRenderContext->OverrideDepthEnable( true, false );
+
+		ShaderStencilState_t stencilOff;
+		stencilOff.m_bEnable = false;
+		pRenderContext->SetStencilState( stencilOff );
+
+		int nDrawn = 0;
+		for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++i )
+		{
+			if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
+				continue;
+			if ( nMaxDraw > 0 && nDrawn >= nMaxDraw )
+				break;
+			++nDrawn;
+
+			render->SetBlend( m_GlowObjectDefinitions[i].m_flGlowAlpha );
+			Vector vGlowColor = m_GlowObjectDefinitions[i].m_vGlowColor * m_GlowObjectDefinitions[i].m_flGlowAlpha;
+			render->SetColorModulation( &vGlowColor[0] );
+			m_GlowObjectDefinitions[i].DrawModel();
+		}
+
+		g_pStudioRender->ForcedMaterialOverride( NULL );
+		pRenderContext->OverrideDepthEnable( false, false );
+		render->SetColorModulation( vOrigColor.Base() );
+		render->SetBlend( flOrigBlend );
+		s_bGlowDrawWireframe = false;
+		return;
+	}
+
 	//=======================================================//
-	// Render objects into stencil buffer					 //
+	// Classic bloom path: stencil silhouette + solid color + //
+	// downsample/blur composite.                             //
 	//=======================================================//
 
 	// Set override shader to the same simple shader we use to render the glow models
-	IMaterial *pMatGlowColor = materials->FindMaterial( "dev/glow_color", TEXTURE_GROUP_OTHER, true );
 	g_pStudioRender->ForcedMaterialOverride( pMatGlowColor );
 
 	ShaderStencilState_t stencilStateDisable;
@@ -174,8 +260,7 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 	RenderableInstance_t instance;
 	instance.m_nAlpha = 255;
 
-	int iNumGlowObjects = 0;
-	const int nMaxDraw = glow_outline_max_draw.GetInt();
+	iNumGlowObjects = 0;
 
 	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++ i )
 	{
@@ -348,6 +433,11 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 		nFullFbWidth = GLOW_360_RT_WIDTH;
 		nFullFbHeight = GLOW_360_RT_HEIGHT;
 	}
+	else if ( glow_outline_half_res.GetBool() )
+	{
+		nFullFbWidth = MAX( 1, nSrcWidth / 2 );
+		nFullFbHeight = MAX( 1, nSrcHeight / 2 );
+	}
 	pRenderContext->DrawScreenSpaceRectangle( pMatDownsample, 0, 0, nSrcWidth/4, nSrcHeight/4,
 		0, 0, nFullFbWidth - 4, nFullFbHeight - 4,
 		pRtFullFrame->GetActualWidth(), pRtFullFrame->GetActualHeight() );
@@ -451,7 +541,13 @@ void CGlowObjectManager::GlowObjectDefinition_t::DrawModel()
 		RenderableInstance_t instance;
 		instance.m_nAlpha = (uint8)( m_flGlowAlpha * 255.0f );
 
-		m_hEntity->DrawModel( STUDIO_RENDER | STUDIO_SKIP_FLEXES | STUDIO_DONOTMODIFYSTENCILSTATE | STUDIO_NOLIGHTING_OR_CUBEMAP | STUDIO_SKIP_DECALS, instance );
+		int nFlags = STUDIO_RENDER | STUDIO_SKIP_FLEXES | STUDIO_DONOTMODIFYSTENCILSTATE | STUDIO_NOLIGHTING_OR_CUBEMAP | STUDIO_SKIP_DECALS;
+		if ( s_bGlowDrawWireframe )
+		{
+			nFlags |= STUDIO_WIREFRAME;
+		}
+
+		m_hEntity->DrawModel( nFlags, instance );
 
 		C_BaseEntity *pAttachment = m_hEntity->FirstMoveChild();
 
@@ -459,7 +555,7 @@ void CGlowObjectManager::GlowObjectDefinition_t::DrawModel()
 		{
 			if ( !g_GlowObjectManager.HasGlowEffect( pAttachment ) && pAttachment->ShouldDraw() )
 			{
-				pAttachment->DrawModel( STUDIO_RENDER | STUDIO_SKIP_FLEXES | STUDIO_DONOTMODIFYSTENCILSTATE | STUDIO_NOLIGHTING_OR_CUBEMAP | STUDIO_SKIP_DECALS, instance );
+				pAttachment->DrawModel( nFlags, instance );
 			}
 			pAttachment = pAttachment->NextMovePeer();
 		}
