@@ -17,12 +17,9 @@
 
 #include "clientleafsystem.h"
 
-// Experimental: caches the mat render data and reuses when possible
-// Useful for deferred mode, where we end up rendering the same thing over and over again
-// Can also prevent a crash with "out of render data memory"
-// Enabled for Lambda Wars: 200+ simultaneously animated units exhaust temp render data
-// and then null-deref inside studiorender (MaterialSystem: Out of memory in render data!).
-#define USE_RENDERDATA_CACHE
+// Do not cache mat render data across the frame. Held locks make the material
+// thread warn "Trying to clear render data with render data still locked" and
+// spike Mat ThreadedEndframe. Pose matrices live on m_BoneToWorld instead.
 
 //-----------------------------------------------------------------------------
 // Forward declarations
