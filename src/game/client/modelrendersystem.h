@@ -20,7 +20,9 @@
 // Experimental: caches the mat render data and reuses when possible
 // Useful for deferred mode, where we end up rendering the same thing over and over again
 // Can also prevent a crash with "out of render data memory"
-//#define USE_RENDERDATA_CACHE
+// Enabled for Lambda Wars: 200+ simultaneously animated units exhaust temp render data
+// and then null-deref inside studiorender (MaterialSystem: Out of memory in render data!).
+#define USE_RENDERDATA_CACHE
 
 //-----------------------------------------------------------------------------
 // Forward declarations

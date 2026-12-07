@@ -365,7 +365,7 @@ ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpola
 
 // Throttle client animstate updates for far units when many are moving at once.
 // Near/selected units always animate fully — no visible quality loss up close.
-ConVar cl_unit_anim_max( "cl_unit_anim_max", "120", FCVAR_ARCHIVE,
+ConVar cl_unit_anim_max( "cl_unit_anim_max", "80", FCVAR_ARCHIVE,
 	"Max units that advance full client animstate per frame (0 = unlimited)." );
 static int s_nUnitAnimFrame = -1;
 static int s_nUnitAnimsThisFrame = 0;

@@ -2612,9 +2612,9 @@ ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel
 #ifdef HL2WARS_DLL
 // Large armies can null-deref inside studiorender during parallel SetupBones.
 // Cap keeps full bone setup on the nearest/selected units; overflow reuses cache.
-ConVar cl_unit_bonesetup_max( "cl_unit_bonesetup_max", "96", FCVAR_ARCHIVE,
+ConVar cl_unit_bonesetup_max( "cl_unit_bonesetup_max", "72", FCVAR_ARCHIVE,
 	"Max units that get a full bone setup per frame (0 = unlimited). Nearest/selected preferred." );
-ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "64", FCVAR_ARCHIVE,
+ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
 	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
 static int s_nUnitBoneSetupFrame = -1;
 static int s_nUnitBoneSetupsThisFrame = 0;
