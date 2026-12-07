@@ -82,6 +82,8 @@ class IMatchExtSwarm *g_pMatchExtSwarm = NULL;
 #include "cbase.h" // ugly
 #include "srcpy.h"
 #include "src_cef.h"
+#include "src_cef_compat.h"
+#include "src_cef_browser.h"
 
 boost::python::object s_ref_ui_basemodpanel;
 SrcCefBrowser *s_ui_basemodpanel = NULL;

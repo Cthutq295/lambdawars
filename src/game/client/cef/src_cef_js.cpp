@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_js.h"
 #include "warscef/wars_cef_shared.h"
 
@@ -20,7 +22,7 @@ JSObject::JSObject( const char *pName, const char *pUUID )
 {
 	m_Name = pName;
 
-	if( pUUID == NULL )
+	if( pUUID == nullptr )
 	{
 		char uuid[37];
 		WarsCef_GenerateUUID( uuid );

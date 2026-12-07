@@ -69,8 +69,8 @@ void RenderBrowser::OnDestroyed()
 {
 	Clear();
 
-	m_Browser = NULL;
-	m_ClientApp = NULL;
+	m_Browser = nullptr;
+	m_ClientApp = nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -90,7 +90,7 @@ void RenderBrowser::SetV8Context( CefRefPtr<CefV8Context> context )
 //-----------------------------------------------------------------------------
 void RenderBrowser::Clear()
 {
-	m_Context = NULL;
+	m_Context = nullptr;
 
 	m_Objects.clear();
 	m_GlobalObjects.clear();
@@ -125,7 +125,7 @@ CefRefPtr<CefV8Value> RenderBrowser::FindObjectForUUID( CefString uuid )
 	std::map< CefString, CefRefPtr<CefV8Value> >::const_iterator it = m_Objects.find( uuid );
 	if( it != m_Objects.end() )
 		return it->second;
-	return NULL;
+	return nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -141,7 +141,7 @@ bool RenderBrowser::CreateGlobalObject( CefString identifier, CefString name )
 	// Retrieve the context's window object.
 	CefRefPtr<CefV8Value> object = m_Context->GetGlobal();
 
-	CefRefPtr<CefV8Value> newobject = CefV8Value::CreateObject( NULL, NULL );
+	CefRefPtr<CefV8Value> newobject = CefV8Value::CreateObject(nullptr, nullptr);
 
 	// Add the "newobject" object to the "window" object.
 	object->SetValue(name, newobject, V8_PROPERTY_ATTRIBUTE_NONE);
@@ -293,7 +293,7 @@ void RenderBrowser::CallFunction(	CefRefPtr<CefV8Value> object,
 	}
 
 	// Send message
-	m_Browser->SendProcessMessage(PID_BROWSER, message);
+	m_Browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, message);
 }
 
 //-----------------------------------------------------------------------------
@@ -340,7 +340,7 @@ bool RenderBrowser::Invoke( CefString identifier, CefString methodname, CefRefPt
 		return false;
 
 	// Get object
-	CefRefPtr<CefV8Value> object = NULL;
+	CefRefPtr<CefV8Value> object = nullptr;
 
 	if( !identifier.empty() )
 	{
@@ -361,7 +361,7 @@ bool RenderBrowser::Invoke( CefString identifier, CefString methodname, CefRefPt
 	if( !object )
 		object = m_Context->GetGlobal();
 
-	CefRefPtr<CefV8Value> result = NULL;
+	CefRefPtr<CefV8Value> result = nullptr;
 
 	// Get method
 	CefRefPtr<CefV8Value> method = object->GetValue( methodname );
@@ -391,7 +391,7 @@ bool RenderBrowser::InvokeWithResult( CefString resultIdentifier, CefString iden
 		return false;
 
 	// Get object
-	CefRefPtr<CefV8Value> object = NULL;
+	CefRefPtr<CefV8Value> object = nullptr;
 
 	if( !identifier.empty() )
 	{
@@ -410,7 +410,7 @@ bool RenderBrowser::InvokeWithResult( CefString resultIdentifier, CefString iden
 	if( !object )
 		object = m_Context->GetGlobal();
 
-	CefRefPtr<CefV8Value> result = NULL;
+	CefRefPtr<CefV8Value> result = nullptr;
 
 	CefRefPtr<CefV8Value> method = object->GetValue( methodname );
 	if( method )
@@ -444,7 +444,7 @@ bool RenderBrowser::ObjectSetAttr( CefString identifier, CefString attrname, Cef
 		return false;
 
 	// Get object
-	CefRefPtr<CefV8Value> object = NULL;
+	CefRefPtr<CefV8Value> object = nullptr;
 
 	if( !identifier.empty() )
 	{
@@ -476,7 +476,7 @@ bool RenderBrowser::ObjectGetAttr( CefString identifier, CefString attrname, Cef
 		return false;
 
 	// Get object
-	CefRefPtr<CefV8Value> object = NULL;
+	CefRefPtr<CefV8Value> object = nullptr;
 
 	if( !identifier.empty() )
 	{

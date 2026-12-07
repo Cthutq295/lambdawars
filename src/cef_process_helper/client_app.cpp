@@ -5,6 +5,7 @@
 // Purpose: 
 //-----------------------------------------------------------------------------
 bool ClientApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+										CefRefPtr<CefFrame> frame,
 										CefProcessId source_process,
 										CefRefPtr<CefProcessMessage> message)
 {
@@ -21,7 +22,7 @@ bool ClientApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
 	{
 		CefRefPtr<CefProcessMessage> retmessage =
 			CefProcessMessage::Create("pong");
-		browser->SendProcessMessage(PID_BROWSER, retmessage);
+		browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, retmessage);
 
 		//SendMsg( browser, "Pong from render browser %d\n", browser->GetIdentifier() );
 		return true;
@@ -30,7 +31,7 @@ bool ClientApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
 	{
 		CefRefPtr<CefProcessMessage> retmessage =
 			CefProcessMessage::Create("statistics");
-		browser->SendProcessMessage(PID_BROWSER, retmessage);
+		browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, retmessage);
 
 		//char buf[512];
 		//CefRefPtr<CefListValue> args = retmessage->GetArgumentList();
@@ -168,15 +169,15 @@ void ClientApp::OnBeforeCommandLineProcessing( const CefString& process_type, Ce
 //-----------------------------------------------------------------------------
 void ClientApp::OnRegisterCustomSchemes( CefRawPtr<CefSchemeRegistrar> registrar)
 {
-	registrar->AddCustomScheme("avatar", true, false, false, false, false, false);
-	registrar->AddCustomScheme("vtf", false /* Not a standard url */, false, false, false, false, false);
-	registrar->AddCustomScheme("local", true, false, false, false, false, false);
+	registrar->AddCustomScheme( "avatar", CEF_SCHEME_OPTION_STANDARD );
+	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_NONE );
+	registrar->AddCustomScheme( "local", CEF_SCHEME_OPTION_STANDARD );
 }
 
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void ClientApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser)
+void ClientApp::OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra_info)
 {
 	m_Browsers.push_back( new RenderBrowser( browser, this ) );
 }
@@ -211,7 +212,7 @@ CefRefPtr<RenderBrowser> ClientApp::FindBrowser( CefRefPtr<CefBrowser> browser )
 			return (*i);
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -229,7 +230,7 @@ void ClientApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
 
 	// Tell Main process context is created
 	CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create("oncontextcreated");
-	browser->SendProcessMessage(PID_BROWSER, message);
+	browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, message);
 
 	// Retrieve the context's window object.
 	CefRefPtr<CefV8Value> object = context->GetGlobal();
@@ -257,7 +258,7 @@ void ClientApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
 	if( !renderBrowser )
 		return;
 
-	renderBrowser->SetV8Context( NULL );
+	renderBrowser->SetV8Context(nullptr);
 }
 
 //-----------------------------------------------------------------------------
@@ -277,7 +278,7 @@ void ClientApp::SendMsg( CefRefPtr<CefBrowser> browser, const char *pMsg, ... )
 	CefRefPtr<CefListValue> args = retmessage->GetArgumentList();
 	args->SetString(0, string);
 
-	browser->SendProcessMessage(PID_BROWSER, retmessage);
+	browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, retmessage);
 }
 
 //-----------------------------------------------------------------------------
@@ -297,5 +298,5 @@ void ClientApp::SendWarning( CefRefPtr<CefBrowser> browser, const char *pMsg, ..
 	CefRefPtr<CefListValue> args = retmessage->GetArgumentList();
 	args->SetString(0, string);
 
-	browser->SendProcessMessage(PID_BROWSER, retmessage);
+	browser->GetMainFrame()->SendProcessMessage(PID_BROWSER, retmessage);
 }

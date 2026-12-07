@@ -4,6 +4,8 @@
 
 #include "client_app.h"
 #include "warscef/wars_cef_shared.h"
+#include "include/cef_app.h"
+#include "include/internal/cef_win.h"
 
 #if CEF_ENABLE_SANDBOX
 #include "include/cef_sandbox_win.h"
@@ -16,12 +18,13 @@
 // Process entry point.
 int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow )
 {
-	// Enable High-DPI support on Windows 7 or newer.
-	CefEnableHighDPISupport();
-
-	// Parse command-line arguments.
-	//CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
-	//command_line->InitFromString(::GetCommandLineW());
+#if defined(ARCH_CPU_32_BITS)
+	// Prefer a larger fiber stack on 32-bit CEF without raising the PE default
+	// stack size for every thread (see CefRunWinMainWithPreferredStackSize).
+	int fiber_exit_code = CefRunWinMainWithPreferredStackSize( wWinMain, hInstance, pCmdLine, nCmdShow );
+	if( fiber_exit_code >= 0 )
+		return fiber_exit_code;
+#endif
 
 	HINSTANCE hinst = (HINSTANCE)GetModuleHandle(NULL);
 	CefMainArgs main_args( hinst );

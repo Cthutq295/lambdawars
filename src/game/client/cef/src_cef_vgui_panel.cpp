@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_vgui_panel.h"
 #include "src_cef_browser.h"
 #include "src_cef.h"
@@ -42,7 +44,7 @@ static int nexthigher( int k )
 // Purpose: 
 //-----------------------------------------------------------------------------
 SrcCefVGUIPanel::SrcCefVGUIPanel( const char *pName, SrcCefBrowser *pController, vgui::Panel *pParent ) 
-	: Panel( NULL, "SrcCefPanel" ), m_pBrowser(pController), m_iTextureID(-1), 
+	: Panel( nullptr, "SrcCefPanel" ), m_pBrowser(pController), m_iTextureID(-1), 
 	m_bTextureDirty(true), m_bPopupTextureDirty(false), m_bTextureGeneratedOnce(false)
 {
 	// WarsSplitscreen: only one player
@@ -76,7 +78,7 @@ SrcCefVGUIPanel::SrcCefVGUIPanel( const char *pName, SrcCefBrowser *pController,
 //-----------------------------------------------------------------------------
 SrcCefVGUIPanel::~SrcCefVGUIPanel()
 {
-	m_pBrowser = NULL;
+	m_pBrowser = nullptr;
 
 	if( m_iTextureID != -1 )
 	{
@@ -85,7 +87,7 @@ SrcCefVGUIPanel::~SrcCefVGUIPanel()
 
 	if( m_RenderBuffer.IsValid() )
 	{
-		m_RenderBuffer->SetTextureRegenerator( NULL );
+		m_RenderBuffer->SetTextureRegenerator(nullptr);
 		m_RenderBuffer.Shutdown();
 	}
 	if( m_MatRef.IsValid() )
@@ -283,7 +285,7 @@ void SrcCefVGUIPanel::Paint()
 				int z = 0;
 
 				// Material system might be modifying textures too in a different thread, so lock the texture
-				MaterialLock_t lock = NULL;
+				MaterialLock_t lock = nullptr;
 
 				if( renderer->GetTextureBuffer() && m_bTextureDirty )
 				{
@@ -318,7 +320,7 @@ void SrcCefVGUIPanel::Paint()
 
 				if( renderer->GetPopupBuffer() && m_bPopupTextureDirty )
 				{
-					if( lock == NULL ) {
+					if( lock == nullptr ) {
 						lock = materials->Lock();
 					}
 					g_pShaderAPI->ModifyTexture( textureHandle );
@@ -731,7 +733,7 @@ vgui::HCursor SrcCefVGUIPanel::GetCursor()
 //-----------------------------------------------------------------------------
 int	SrcCefVGUIPanel::GetBrowserID()
 {
-	return m_pBrowser && m_pBrowser->GetBrowser() ? m_pBrowser->GetBrowser()->GetIdentifier() : -1;
+	return m_pBrowser && m_pBrowser->GetBrowser().get() ? m_pBrowser->GetBrowser()->GetIdentifier() : -1;
 }
 
 //-----------------------------------------------------------------------------

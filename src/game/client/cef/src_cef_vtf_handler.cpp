@@ -7,7 +7,9 @@
 #pragma warning (disable: 4100)
 #pragma warning (disable: 4530)
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_vtf_handler.h"
 #include <filesystem.h>
 
@@ -105,7 +107,7 @@ GLOBAL(void) jpeg_UtlBuffer_dest(j_compress_ptr cinfo, CUtlBuffer *pBuffer)
 	* manager serially with the same JPEG object, because their private object
 	* sizes may be different.  Caveat programmer.
 	*/
-	if (cinfo->dest == NULL) {	/* first time for this JPEG object? */
+	if (cinfo->dest == nullptr) {	/* first time for this JPEG object? */
 		cinfo->dest = (struct jpeg_destination_mgr *)
 			(*cinfo->mem->alloc_small) ((j_common_ptr)cinfo, JPOOL_PERMANENT,
 			sizeof(JPEGDestinationManager_t));
@@ -179,7 +181,7 @@ CefRefPtr<CefResourceHandler> VTFSchemeHandlerFactory::Create(CefRefPtr<CefBrows
 											const CefString& scheme_name,
 											CefRefPtr<CefRequest> request)
 {
-	CefRefPtr<CefResourceHandler> pResourceHandler = NULL;
+	CefRefPtr<CefResourceHandler> pResourceHandler = nullptr;
 
 	CefURLParts parts;
 	CefParseURL(request->GetURL(), parts);
@@ -193,14 +195,14 @@ CefRefPtr<CefResourceHandler> VTFSchemeHandlerFactory::Create(CefRefPtr<CefBrows
 	if (!filesystem->FileExists(vtfPath))
 	{
 		Warning( "VTFSchemeHandlerFactory: invalid vtf %s\n", vtfPath );
-		return NULL;
+		return nullptr;
 	}
 
 	CUtlBuffer imageDataBuffer( 0, filesystem->Size(vtfPath), 0 );
-	if( !filesystem->ReadFile( vtfPath, NULL, imageDataBuffer ) ) 
+	if( !filesystem->ReadFile( vtfPath, nullptr, imageDataBuffer ) ) 
 	{
 		Warning( "VTFSchemeHandlerFactory: failed to read vtf %s\n", vtfPath );
-		return NULL;
+		return nullptr;
 	}
 
 	IVTFTexture *pVTFTexture = CreateVTFTexture();

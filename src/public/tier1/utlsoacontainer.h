@@ -442,18 +442,17 @@ class CSOAAttributeReference;
 
 // define binary op class to allow this construct without temps:
 // dest( FBM_ATTR_RED ) = src( FBM_ATTR_BLUE ) + src( FBM_ATTR_GREEN )
+// Store attribute identity fields instead of embedding CSOAAttributeReference
+// (incomplete-type members are rejected by modern MSVC/C++20).
 template<BINARYSIMDFUNCTION fn> class CSOAAttributeReferenceBinaryOp
 {
 public:
-	CSOAAttributeReference m_opA;
-	CSOAAttributeReference m_opB;
+	class CSOAContainer *m_pContainerA;
+	int m_nAttributeIDA;
+	class CSOAContainer *m_pContainerB;
+	int m_nAttributeIDB;
 
-	CSOAAttributeReferenceBinaryOp( CSOAAttributeReference const &a, CSOAAttributeReference const & b )
-	{
-		a.CopyTo( m_opA );
-		b.CopyTo( m_opB );
-	}
-
+	CSOAAttributeReferenceBinaryOp( CSOAAttributeReference const &a, CSOAAttributeReference const & b );
 };
 
 #define DEFINE_OP( opname, fnname )										\
@@ -465,6 +464,7 @@ FORCEINLINE CSOAAttributeReferenceBinaryOp<fnname> operator opname( CSOAAttribut
 class CSOAAttributeReference
 {
 	friend class CSOAContainer;
+	template<BINARYSIMDFUNCTION fn> friend class CSOAAttributeReferenceBinaryOp;
 
 	class CSOAContainer *m_pContainer;
 	int m_nAttributeID;
@@ -504,13 +504,21 @@ public:
 	FORCEINLINE void CopyTo( CSOAAttributeReference &other ) const; // since operator= is over-ridden
 };
 
+template<BINARYSIMDFUNCTION fn>
+FORCEINLINE CSOAAttributeReferenceBinaryOp<fn>::CSOAAttributeReferenceBinaryOp( CSOAAttributeReference const &a, CSOAAttributeReference const & b )
+	: m_pContainerA( a.m_pContainer )
+	, m_nAttributeIDA( a.m_nAttributeID )
+	, m_pContainerB( b.m_pContainer )
+	, m_nAttributeIDB( b.m_nAttributeID )
+{
+}
 
 template<BINARYSIMDFUNCTION fn> FORCEINLINE void CSOAAttributeReference::operator =( CSOAAttributeReferenceBinaryOp<fn> const &op )
 {
 	m_pContainer->AssertDataType( m_nAttributeID, ATTRDATATYPE_FLOAT );
 	fltx4 *pOut = m_pContainer->RowPtr<fltx4>( m_nAttributeID, 0 );
-	fltx4 *pInA = op.m_opA.m_pContainer->RowPtr<fltx4>( op.m_opA.m_nAttributeID, 0 );
-	fltx4 *pInB = op.m_opB.m_pContainer->RowPtr<fltx4>( op.m_opB.m_nAttributeID, 0 );
+	fltx4 *pInA = op.m_pContainerA->RowPtr<fltx4>( op.m_nAttributeIDA, 0 );
+	fltx4 *pInB = op.m_pContainerB->RowPtr<fltx4>( op.m_nAttributeIDB, 0 );
 	size_t nRowToRowStride = m_pContainer->RowToRowStep( m_nAttributeID ) / sizeof( fltx4 );
 	int nRowCtr = m_pContainer->NumRows() * m_pContainer->NumSlices();
 	do

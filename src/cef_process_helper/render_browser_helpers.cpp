@@ -6,7 +6,7 @@
 //-----------------------------------------------------------------------------
 // Purpose: Helper for converting a V8ValueList to CefList
 //-----------------------------------------------------------------------------
-void V8ValueListToListValue( RenderBrowser *pBrowser, const CefV8ValueList& arguments, CefRefPtr<CefListValue> args )
+void V8ValueListToListValue( CefRefPtr<RenderBrowser> pBrowser, const CefV8ValueList& arguments, CefRefPtr<CefListValue> args )
 {
 	int idx = 0;
 
@@ -58,7 +58,7 @@ void V8ValueListToListValue( RenderBrowser *pBrowser, const CefV8ValueList& argu
 	}
 }
 
-static CefRefPtr<CefV8Value> BinaryToV8Value( RenderBrowser *pBrowser, CefRefPtr<CefBinaryValue> binaryValue )
+static CefRefPtr<CefV8Value> BinaryToV8Value( CefRefPtr<RenderBrowser> pBrowser, CefRefPtr<CefBinaryValue> binaryValue )
 {
 	WarsCefData_t warsCefData;
 	binaryValue->GetData( &warsCefData, sizeof( warsCefData ), 0 );
@@ -71,13 +71,13 @@ static CefRefPtr<CefV8Value> BinaryToV8Value( RenderBrowser *pBrowser, CefRefPtr
 	}
 	else
 	{
-		return NULL;
+		return nullptr;
 	}
 }
 
-CefRefPtr<CefV8Value> DictionaryValueToV8Value( RenderBrowser *pBrowser, const CefRefPtr<CefDictionaryValue> args, const CefString &key )
+CefRefPtr<CefV8Value> DictionaryValueToV8Value( CefRefPtr<RenderBrowser> pBrowser, const CefRefPtr<CefDictionaryValue> args, const CefString &key )
 {
-	CefRefPtr<CefV8Value> ret = NULL;
+	CefRefPtr<CefV8Value> ret = nullptr;
 
 	// Keep in sync with ListValueToV8Value!
 	switch( args->GetType( key ) )
@@ -130,7 +130,7 @@ CefRefPtr<CefV8Value> DictionaryValueToV8Value( RenderBrowser *pBrowser, const C
 			CefDictionaryValue::KeyList keys;
 			src->GetKeys( keys );
 
-			CefRefPtr<CefV8Value> v = CefV8Value::CreateObject( NULL, NULL );
+			CefRefPtr<CefV8Value> v = CefV8Value::CreateObject(nullptr, nullptr);
 			if( v )
 			{
 				for( size_t i = 0; i < keys.size(); i++ )
@@ -151,9 +151,9 @@ CefRefPtr<CefV8Value> DictionaryValueToV8Value( RenderBrowser *pBrowser, const C
 	return ret ? ret : CefV8Value::CreateString( "Error" );
 }
 
-CefRefPtr<CefV8Value> ListValueToV8Value( RenderBrowser *pBrowser, const CefRefPtr<CefListValue> args, int idx )
+CefRefPtr<CefV8Value> ListValueToV8Value( CefRefPtr<RenderBrowser> pBrowser, const CefRefPtr<CefListValue> args, int idx )
 {
-	CefRefPtr<CefV8Value> ret = NULL;
+	CefRefPtr<CefV8Value> ret = nullptr;
 
 	// Keep in sync with DictionaryValueToV8Value!
 	switch( args->GetType( idx ) )
@@ -206,7 +206,7 @@ CefRefPtr<CefV8Value> ListValueToV8Value( RenderBrowser *pBrowser, const CefRefP
 			CefDictionaryValue::KeyList keys;
 			src->GetKeys( keys );
 
-			CefRefPtr<CefV8Value> v = CefV8Value::CreateObject( NULL, NULL );
+			CefRefPtr<CefV8Value> v = CefV8Value::CreateObject(nullptr, nullptr);
 			if( v )
 			{
 				for( size_t i = 0; i < keys.size(); i++ )
@@ -227,7 +227,7 @@ CefRefPtr<CefV8Value> ListValueToV8Value( RenderBrowser *pBrowser, const CefRefP
 	return ret ? ret : CefV8Value::CreateString( "Error" );
 }
 
-void ListValueToV8ValueList( RenderBrowser *pBrowser, const CefRefPtr<CefListValue> args, CefV8ValueList& arguments )
+void ListValueToV8ValueList( CefRefPtr<RenderBrowser> pBrowser, const CefRefPtr<CefListValue> args, CefV8ValueList& arguments )
 {
 	arguments.clear();
 
