@@ -19,7 +19,8 @@
 
 // Do not cache mat render data across the frame. Held locks make the material
 // thread warn "Trying to clear render data with render data still locked" and
-// spike Mat ThreadedEndframe. Pose matrices live on m_BoneToWorld instead.
+// spike Mat ThreadedEndframe. Pose matrices live on a double-buffered bone stack
+// so the material thread can still read them after DrawModelArray returns.
 
 //-----------------------------------------------------------------------------
 // Forward declarations

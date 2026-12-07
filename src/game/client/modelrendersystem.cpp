@@ -166,7 +166,12 @@ private:
 	static bool DependencySortLessFunc( const ModelListByType_t &left, const ModelListByType_t &right );
 	static bool StencilSortLessFunc( const ModelListByType_t &left, const ModelListByType_t &right );
 
-	CMemoryStack m_BoneToWorld;
+	// Two stacks: this frame's bones stay intact while the material thread skins
+	// them, and the next frame allocates from the other stack.
+	CMemoryStack m_BoneStacks[2];
+	int m_nBoneStackParity;
+	int m_nBoneStackFrame;
+	void *AllocBoneMemory( int nBytes );
 	CTextureReference m_DefaultCubemap;
 	CMaterialReference m_DebugMaterial;
 	CMaterialReference m_ShadowBuild;
@@ -204,15 +209,40 @@ extern IModelRenderSystem *g_pModelRenderSystem = &s_ModelRenderSystem;
 CModelRenderSystem::CModelRenderSystem()
 {
 	m_bHasInstanceData = false;
+	m_nBoneStackParity = 0;
+	m_nBoneStackFrame = -1;
 	// Bone-to-world and pose-to-world live here so they do not eat the
 	// MaterialSystem render-data pool ("Out of memory in render data!").
-	// 2MB: past this, extra units are skipped instead of crashing studiorender.
-	m_BoneToWorld.Init( 2 * 1024 * 1024, 64 * 1024, 0, 32 );
+	// Each buffer holds one frame of opaque + shadow + translucent poses.
+	// Past this, extra units are skipped instead of crashing studiorender.
+	for ( int i = 0; i < 2; ++i )
+	{
+		m_BoneStacks[i].Init( 12 * 1024 * 1024, 64 * 1024, 0, 32 );
+	}
 }
 
 CModelRenderSystem::~CModelRenderSystem()
 {
-	m_BoneToWorld.Term();
+	for ( int i = 0; i < 2; ++i )
+	{
+		m_BoneStacks[i].Term();
+	}
+}
+
+void *CModelRenderSystem::AllocBoneMemory( int nBytes )
+{
+	// DrawModelArray only queues the draw. Freeing the pose buffer before the
+	// material thread skins it is what crashed studiorender around 300 units
+	// (garbage bone index, not a null pointer). Keep this frame's buffer until
+	// the following frame has started and the queue has moved on.
+	const int nFrame = ( gpGlobals != NULL ) ? gpGlobals->framecount : 0;
+	if ( nFrame != m_nBoneStackFrame )
+	{
+		m_nBoneStackFrame = nFrame;
+		m_nBoneStackParity ^= 1;
+		m_BoneStacks[m_nBoneStackParity].FreeAll( false );
+	}
+	return m_BoneStacks[m_nBoneStackParity].Alloc( nBytes );
 }
 
 
@@ -658,7 +688,7 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
 			const int nBoneMask = BONE_USED_BY_VERTEX_AT_LOD( pModel->m_nLOD ) | nAttachmentMask;
-			pModel->m_pBoneToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
+			pModel->m_pBoneToWorld = (matrix3x4a_t*)AllocBoneMemory( nBoneCount * sizeof(matrix3x4a_t) );
 			if ( !pModel->m_pBoneToWorld )
 				continue;
 			const bool bOk = pModel->m_Entry.m_pRenderable->SetupBones( pModel->m_pBoneToWorld, nBoneCount, nBoneMask, flCurTime );
@@ -723,7 +753,7 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 			}
 			// Pose matrices used to be LockRenderData. Hundreds of on-screen units
 			// exhausted that pool and studiorender then read a null matrix.
-			pModel->m_pPoseToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
+			pModel->m_pPoseToWorld = (matrix3x4a_t*)AllocBoneMemory( nBoneCount * sizeof(matrix3x4a_t) );
 			if ( !pModel->m_pPoseToWorld )
 				continue;
 			for ( int b = 0; b < nBoneCount; b++ )
@@ -1625,9 +1655,8 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 		stackfree( pColorMeshHandles );
 	}
 
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
-
+	// Bone memory stays live for the material thread. Freed next frame when
+	// AllocBoneMemory flips to the other stack.
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
 
 	m_pRenderContext = NULL;
@@ -1701,10 +1730,9 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 
 	// Draw models
 	SetupTranslucentData( nModelTypeCount, pModelList, nCount, pRenderData );
-	
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
 
+	// Bone memory stays live for the material thread. Freed next frame when
+	// AllocBoneMemory flips to the other stack.
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
 
 	m_pRenderContext = NULL;

@@ -200,7 +200,9 @@ CUnitBase::CUnitBase() : m_fAccuracy(1.0f), m_bCanBeSeen(true)
 	SetPredictionEligible( true );
 
 	m_bUpdateClientAnimations = true;
-	m_flClientAnimAccum = 0.0f;
+	// Negative until the first client anim step. Reduced-rate updates must not
+	// run before that, or the unit draws its reference pose (T-pose).
+	m_flClientAnimAccum = -1.0f;
 
 	m_pTeamColorGlowEffect = NULL;
 #endif // CLIENT_DLL

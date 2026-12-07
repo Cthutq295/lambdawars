@@ -440,13 +440,16 @@ void CUnitBase::UpdateClientSideAnimation()
 
 		float flStep = gpGlobals->frametime;
 		bool bAdvance = true;
+		// Spawn pose: the first update always runs so the idle sequence is
+		// applied immediately. A delayed first step is the T-pose on spawn.
+		const bool bNeedInitialPose = ( m_flClientAnimAccum < 0.0f );
 
 		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
 			cl_unit_anim_hz.GetFloat(),
 			cl_unit_anim_hz_min.GetFloat(),
 			cl_unit_anim_hz_count_full.GetFloat(),
 			cl_unit_anim_hz_count_min.GetFloat() );
-		if ( !bFullRate && flReducedHz > 0.0f )
+		if ( !bNeedInitialPose && !bFullRate && flReducedHz > 0.0f )
 		{
 			// Accumulate real time and step the pose at a lower rate. Pose still
 			// advances by the full accumulated dt, so motion stays correct — just
@@ -465,7 +468,7 @@ void CUnitBase::UpdateClientSideAnimation()
 				m_flClientAnimAccum = 0.0f;
 			}
 		}
-		else
+		else if ( !bNeedInitialPose )
 		{
 			m_flClientAnimAccum = 0.0f;
 		}
@@ -480,6 +483,16 @@ void CUnitBase::UpdateClientSideAnimation()
 				m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, flStep );
 
 				m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
+			}
+
+			// Only the real anim-state step counts. Until that exists, keep
+			// forcing a full update so a late-created state cannot stay T-posed.
+			if ( bNeedInitialPose && m_pAnimState )
+			{
+				m_flClientAnimAccum = 0.0f;
+				// A render may already have cached the reference pose. Drop it
+				// so the next bone setup uses the sequence we just selected.
+				InvalidateBoneCache();
 			}
 		}
 	}
