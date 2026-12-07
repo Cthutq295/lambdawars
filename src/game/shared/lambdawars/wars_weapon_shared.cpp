@@ -206,6 +206,14 @@ bool CWarsWeapon::DefaultDeploy( char *szViewModel, char *szWeaponModel, int iAc
 //-----------------------------------------------------------------------------
 void CWarsWeapon::SendViewModelAnim( int nSequence )
 {
+	// While a player is possessing this unit, the shot is shown on the unit.
+	// The viewmodel fire sequence is the first-person muzzle, and its
+	// particles are spawned at the eyes, which reads as a second flash on
+	// the body.
+	CUnitBase *pUnit = GetOwner() ? GetOwner()->MyUnitPointer() : NULL;
+	if ( pUnit && pUnit->GetCommander() )
+		return;
+
 #if defined( CLIENT_DLL )
 	if ( !IsPredicted() )
 	{
@@ -370,20 +378,6 @@ void CWarsWeapon::Operator_FrameUpdate( CBaseCombatCharacter  *pOperator )
 	BaseClass::Operator_FrameUpdate( pOperator );
 
 
-	if( GetCommander() )
-	{
-		CBaseViewModel *vm =  GetCommander()->GetViewModel( m_nViewModelIndex );
-		
-		if ( vm != NULL )
-		{
-#ifndef CLIENT_DLL
-			vm->StudioFrameAdvance();
-			vm->DispatchAnimEvents( this );
-#else
-			//if( vm->ShouldPredict() )
-			//	vm->StudioFrameAdvance();
-#endif // CLIENT_DLL
-		}
-	}
-
+	// The viewmodel used to be advanced here so its fire events could run.
+	// Those events are the first-person muzzle. The unit weapon plays its own.
 }

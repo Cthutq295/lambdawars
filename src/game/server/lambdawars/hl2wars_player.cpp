@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose:		Player for HL1.
 //
@@ -9,6 +9,7 @@
 #include "hl2wars_player.h"
 #include "in_buttons.h"
 #include "hl2wars_gamerules.h"
+#include "proximity_voice.h"
 #include "hl2wars_shareddefs.h"
 #include "unit_base_shared.h"
 #include "predicted_viewmodel.h"
@@ -103,6 +104,7 @@ CHL2WarsPlayer::CHL2WarsPlayer() : m_nMouseButtonsPressed(0)
 	SetViewDistance(1500.0f);
 	m_vCameraLimits.Init( 0, 2.0f, 2.0f );
 	m_bCamValid = false;
+	m_bProximityVoice = false;
 }
 
 
@@ -266,6 +268,10 @@ CBaseEntity *GetEntityFromMouseCommand( int idx )
 //-----------------------------------------------------------------------------
 bool CHL2WarsPlayer::ClientCommand( const CCommand &args )
 {
+	// +lwvoip has to switch the channel before a controlled unit sees the command.
+	if ( Wars_HandleProximityVoiceCommand( this, args ) )
+		return true;
+
 	// FIXME: Most commands do not check the number of args.
 	//        (Although this doesn't really matter since an arg out of range is just an empty string...).
 	if( GetControlledUnit() && GetControlledUnit()->GetIUnit() )

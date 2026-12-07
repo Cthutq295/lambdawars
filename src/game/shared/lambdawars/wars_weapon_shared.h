@@ -46,6 +46,8 @@ public:
 
 	virtual bool			GetShootPosition( Vector &vOrigin, QAngle &vAngles );
 	CBaseEntity *			GetMuzzleAttachEntity();
+	virtual void			FireEvent( const Vector& origin, const QAngle& angles, int event, const char *options );
+	virtual bool			DispatchMuzzleEffect( const char *options, bool isFirstPerson );
 
 	virtual void			EnsureCorrectRenderingModel();
 #else

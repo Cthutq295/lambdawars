@@ -318,16 +318,64 @@ void UnitBaseLocomotion::CategorizePosition( void )
 	{
 		SetGroundEntity( NULL ); 
 		//DevMsg("No ground ent due large upward velocity\n");
+		return;
 	}
+
+	trace_t pm;
+	TraceUnitBBox( mv->origin, mv->origin-Vector(0, 0, 2.0f), unitsolidmask, m_pOuter->GetCollisionGroup(), pm );
+#ifdef CLIENT_DLL
+	// The predicted hull on the owning client reports startsolid while it is
+	// standing on the floor. A direct trace tells those apart. Only the owning
+	// client simulates this unit, so a shallow stand-up here does not run the
+	// server step that was turning RTS units around.
+	if ( pm.startsolid )
+		TraceUnitBBox( mv->origin, mv->origin-Vector(0, 0, 2.0f), unitsolidmask, m_pOuter->GetCollisionGroup(), pm, false );
+	if ( pm.startsolid && ResolveShallowEmbed() )
+		return;
+#endif
+
+	if( !pm.m_pEnt || pm.plane.normal[2] < 0.7 )
+		SetGroundEntity( NULL );
 	else
+		GetOuter()->SetGroundEntity( pm.m_pEnt );
+}
+
+//-----------------------------------------------------------------------------
+// A hull a few units into the floor is standing on it. Pop back onto the
+// walkable plane so ground movement keeps running. Deeper embeds are left
+// for DoUnstuck.
+//-----------------------------------------------------------------------------
+bool UnitBaseLocomotion::ResolveShallowEmbed()
+{
+	const float flStep = 2.0f;
+	const float flMaxLift = Max( stepsize, 8.0f );
+	Vector base = mv->origin;
+
+	for ( float dz = flStep; dz <= flMaxLift + 0.1f; dz += flStep )
 	{
-		trace_t pm;
-		TraceUnitBBox( mv->origin, mv->origin-Vector(0, 0, 2.0f), unitsolidmask, m_pOuter->GetCollisionGroup(), pm );
-		if( !pm.m_pEnt || pm.plane.normal[2] < 0.7 )
-			SetGroundEntity( NULL );
-		else
-			GetOuter()->SetGroundEntity( pm.m_pEnt );
+		Vector lifted = base;
+		lifted.z += dz;
+
+		trace_t clear;
+		TraceUnitBBox( lifted, lifted + Vector( 0, 0, 1 ), unitsolidmask, m_pOuter->GetCollisionGroup(), clear, false );
+		if ( clear.startsolid )
+			continue;
+
+		trace_t down;
+		Vector floorProbe = base;
+		floorProbe.z -= 2.0f;
+		TraceUnitBBox( lifted, floorProbe, unitsolidmask, m_pOuter->GetCollisionGroup(), down, false );
+		if ( down.startsolid || !down.m_pEnt || down.plane.normal[2] < 0.7f )
+			return false;
+
+		mv->origin = down.endpos;
+		GetOuter()->SetGroundEntity( down.m_pEnt );
+		if ( mv->velocity.z < 0.0f )
+			mv->velocity.z = 0.0f;
+		return true;
 	}
+
+	return false;
 }
 
 //-----------------------------------------------------------------------------
@@ -597,10 +645,17 @@ void UnitBaseLocomotion::AirMove( void )
 		//m_pTraceListData->m_nEntityCount--;	
 	}
 
-	// When we are in a solid for whatever reason and can't ignore it, try to unstuck
+	// When we are in a solid for whatever reason and can't ignore it, try to unstuck.
 	if( trace.startsolid && !(trace.m_pEnt && trace.m_pEnt->AllowNavIgnore()) )
 	{
+#ifdef CLIENT_DLL
+		trace_t exact;
+		TraceUnitBBox( mv->origin, mv->origin+Vector(0,0,1), unitsolidmask, m_pOuter->GetCollisionGroup(), exact, false );
+		if ( exact.startsolid && !(exact.m_pEnt && exact.m_pEnt->AllowNavIgnore()) && !ResolveShallowEmbed() )
+			DoUnstuck();
+#else
 		DoUnstuck();
+#endif
 	}
 
 	trace_t pm;

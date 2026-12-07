@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: The TF Game rules 
 //
@@ -18,6 +18,7 @@
 	#include "c_playerresource.h"
 #else
 	#include "voice_gamemgr.h"
+	#include "proximity_voice.h"
 	#include "player_resource.h"
 	#include "hl2wars_team.h"
 #endif
@@ -159,6 +160,9 @@ class CVoiceGameMgrHelper : public IVoiceGameMgrHelper
 public:
 	virtual bool		CanPlayerHearPlayer( CBasePlayer *pListener, CBasePlayer *pTalker, bool &bProximity )
 	{
+		// The mask loop reuses this flag, so every call has to set it.
+		bProximity = false;
+
 		// Dead players can only be heard by other dead team mates
 		if ( pTalker->IsAlive() == false )
 		{
@@ -167,6 +171,12 @@ public:
 
 			return false;
 		}
+
+		int nProximity = Wars_EvaluateProximityVoice( pListener, pTalker, bProximity );
+		if ( nProximity == 1 )
+			return true;
+		if ( nProximity == 2 )
+			return false;
 
 		return ( pListener->InSameTeam( pTalker ) );
 	}

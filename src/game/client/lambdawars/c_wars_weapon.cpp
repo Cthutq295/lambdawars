@@ -10,6 +10,8 @@
 #include "prediction.h"
 #include "unit_base_shared.h"
 #include "c_hl2wars_player.h"
+#include "eventlist.h"
+#include "input.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -282,4 +284,30 @@ CBaseEntity * CWarsWeapon::GetMuzzleAttachEntity()
 	} 
 
 	return this;
+}
+
+void CWarsWeapon::FireEvent( const Vector& origin, const QAngle& angles, int event, const char *options )
+{
+	// The carried weapon plays the viewmodel fire sequence. Its muzzle event is
+	// the first-person flash. While possessing in third person the unit already
+	// dispatches the world muzzle, so this one is the duplicate.
+	if ( event == AE_MUZZLEFLASH && input->CAM_IsThirdPerson() )
+	{
+		CUnitBase *pUnit = GetOwner() ? GetOwner()->MyUnitPointer() : NULL;
+		if ( pUnit && pUnit->GetCommander() == C_BasePlayer::GetLocalPlayer() )
+			return;
+	}
+
+	BaseClass::FireEvent( origin, angles, event, options );
+}
+
+bool CWarsWeapon::DispatchMuzzleEffect( const char *options, bool isFirstPerson )
+{
+	// The first-person muzzle is a viewmodel particle. On a possessed unit it
+	// draws at the eyes instead of the gun. The world muzzle is dispatched
+	// separately with isFirstPerson false.
+	if ( isFirstPerson && input->CAM_IsThirdPerson() && IsCarriedByLocalPlayer() )
+		return false;
+
+	return BaseClass::DispatchMuzzleEffect( options, isFirstPerson );
 }
