@@ -2616,7 +2616,7 @@ ConVar cl_unit_bonesetup_hz( "cl_unit_bonesetup_hz", "10", FCVAR_ARCHIVE,
 	"Base reduced SetupBones rate (Hz) for non-priority units that already have a bone cache. 0 = always full." );
 ConVar cl_unit_bonesetup_hz_min( "cl_unit_bonesetup_hz_min", "3", FCVAR_ARCHIVE,
 	"Floor SetupBones Hz when many units are animating. 0 = disable adaptive scale." );
-ConVar cl_unit_bonesetup_full_dist( "cl_unit_bonesetup_full_dist", "1500", FCVAR_ARCHIVE,
+ConVar cl_unit_bonesetup_full_dist( "cl_unit_bonesetup_full_dist", "512", FCVAR_ARCHIVE,
 	"Units closer than this always get full-rate bone setup." );
 ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
 	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );

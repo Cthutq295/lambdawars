@@ -373,7 +373,7 @@ ConVar cl_unit_anim_hz_count_full( "cl_unit_anim_hz_count_full", "40", FCVAR_ARC
 	"At or below this many animating units, use cl_unit_anim_hz." );
 ConVar cl_unit_anim_hz_count_min( "cl_unit_anim_hz_count_min", "200", FCVAR_ARCHIVE,
 	"At or above this many animating units, use cl_unit_anim_hz_min." );
-ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "1500", FCVAR_ARCHIVE,
+ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "512", FCVAR_ARCHIVE,
 	"Units closer than this (or selected) always animate at full frame rate." );
 
 // Per-frame crowd size used by anim + bone-setup adaptive rates.
