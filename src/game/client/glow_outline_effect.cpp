@@ -25,17 +25,21 @@ ConVar glow_outline_effect_width( "glow_outline_width", "6.0f", GLOW_FCVAR_FLAGS
 ConVar glow_outline_effect_dim( "glow_outline_dim", "1.0f", GLOW_FCVAR_FLAGS, "" );
 ConVar glow_outline_effect_luminance( "glow_outline_luminance", "0.8f", GLOW_FCVAR_FLAGS, "" );
 
-// Safety net only. 0 = unlimited (default) so normal visuals are unchanged.
-// Game-side unitglow.py already budgets unit team-color glows (studio→icons above 40);
-// this ConVar is for accidental runaway registrations from other systems.
+// Match unitglow's studio budget (40). 0 = unlimited.
+// unitglow.py registers at most ~40 studio outlines and swaps the rest to icons;
+// this hard-caps the engine draw so a missed Python cull can't 2x-draw a whole army.
+#ifdef HL2WARS_DLL
+ConVar glow_outline_max_draw( "glow_outline_max_draw", "40", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+#else
 ConVar glow_outline_max_draw( "glow_outline_max_draw", "0", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+#endif
 
 // 0 = classic bloom outline (looks best, ~2x model draws + blur)
 // 1 = colored wireframe silhouette (1x cheaper model draw, no blur)
 // 2 = auto: classic below glow_outline_auto_threshold, wireframe above
 ConVar glow_outline_style( "glow_outline_style", "2", GLOW_FCVAR_FLAGS,
 	"Glow style: 0=classic bloom, 1=wireframe, 2=auto (classic until threshold)." );
-ConVar glow_outline_auto_threshold( "glow_outline_auto_threshold", "24", GLOW_FCVAR_FLAGS,
+ConVar glow_outline_auto_threshold( "glow_outline_auto_threshold", "16", GLOW_FCVAR_FLAGS,
 	"When glow_outline_style=2, switch to wireframe if at least this many glow objects are drawn." );
 ConVar glow_outline_half_res( "glow_outline_half_res", "1", GLOW_FCVAR_FLAGS,
 	"Render classic bloom glow models at half resolution before blur (cheaper, similar look)." );
