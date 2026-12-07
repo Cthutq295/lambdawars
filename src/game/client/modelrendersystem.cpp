@@ -204,8 +204,10 @@ extern IModelRenderSystem *g_pModelRenderSystem = &s_ModelRenderSystem;
 CModelRenderSystem::CModelRenderSystem()
 {
 	m_bHasInstanceData = false;
-	// 1MB overflowed around ~270 on-screen units (null bone ptr -> studiorender AV).
-	m_BoneToWorld.Init( 8 * 1024 * 1024, 64 * 1024, 0, 32 );
+	// Bone-to-world and pose-to-world live here so they do not eat the
+	// MaterialSystem render-data pool ("Out of memory in render data!").
+	// 2MB: past this, extra units are skipped instead of crashing studiorender.
+	m_BoneToWorld.Init( 2 * 1024 * 1024, 64 * 1024, 0, 32 );
 }
 
 CModelRenderSystem::~CModelRenderSystem()
@@ -719,8 +721,9 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 				pModel->m_pPoseToWorld = NULL;
 				continue;
 			}
-			CMatRenderData< matrix3x4a_t > rdPoseToWorld( m_pRenderContext, nBoneCount );
-			pModel->m_pPoseToWorld = rdPoseToWorld.Base();
+			// Pose matrices used to be LockRenderData. Hundreds of on-screen units
+			// exhausted that pool and studiorender then read a null matrix.
+			pModel->m_pPoseToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
 			if ( !pModel->m_pPoseToWorld )
 				continue;
 			for ( int b = 0; b < nBoneCount; b++ )
