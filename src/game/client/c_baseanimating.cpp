@@ -2613,11 +2613,17 @@ ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel
 // Large armies can exhaust MaterialSystem render data / crash in studiorender.
 // Prefer reduced bone-setup rate over skipping first setup (skipping ? T-pose).
 ConVar cl_unit_bonesetup_hz( "cl_unit_bonesetup_hz", "10", FCVAR_ARCHIVE,
-	"Reduced SetupBones rate (Hz) for non-priority units that already have a bone cache. 0 = always full." );
+	"Base reduced SetupBones rate (Hz) for non-priority units that already have a bone cache. 0 = always full." );
+ConVar cl_unit_bonesetup_hz_min( "cl_unit_bonesetup_hz_min", "3", FCVAR_ARCHIVE,
+	"Floor SetupBones Hz when many units are animating. 0 = disable adaptive scale." );
 ConVar cl_unit_bonesetup_full_dist( "cl_unit_bonesetup_full_dist", "1500", FCVAR_ARCHIVE,
 	"Units closer than this always get full-rate bone setup." );
 ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
 	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
+
+extern float UnitCrowd_GetAdaptiveHz( float flBaseHz, float flMinHz, float flCountFull, float flCountMin );
+extern ConVar cl_unit_anim_hz_count_full;
+extern ConVar cl_unit_anim_hz_count_min;
 #endif // HL2WARS_DLL
 
 //-----------------------------------------------------------------------------
@@ -2826,7 +2832,11 @@ bool C_BaseAnimating::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, 
 		const float flFullDist = cl_unit_bonesetup_full_dist.GetFloat();
 		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
 		const bool bFullRate = ( flDistSqr < flFullDist * flFullDist );
-		const float flReducedHz = cl_unit_bonesetup_hz.GetFloat();
+		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
+			cl_unit_bonesetup_hz.GetFloat(),
+			cl_unit_bonesetup_hz_min.GetFloat(),
+			cl_unit_anim_hz_count_full.GetFloat(),
+			cl_unit_anim_hz_count_min.GetFloat() );
 		const bool bHasCache =
 			( m_CachedBoneData.Count() > 0 ) &&
 			( ( m_BoneAccessor.GetReadableBones() & boneMask ) == boneMask );

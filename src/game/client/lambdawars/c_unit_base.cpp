@@ -366,9 +366,55 @@ ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpola
 // Crowd animation: keep full Hz up close; step distant units at a lower anim rate
 // instead of skipping updates (skipping caused T-poses / stuttering).
 ConVar cl_unit_anim_hz( "cl_unit_anim_hz", "12", FCVAR_ARCHIVE,
-	"Reduced client anim rate (Hz) for non-priority units. 0 = always full rate." );
+	"Base reduced client anim rate (Hz) for non-priority units. 0 = always full rate." );
+ConVar cl_unit_anim_hz_min( "cl_unit_anim_hz_min", "4", FCVAR_ARCHIVE,
+	"Floor anim Hz when many units are animating this frame. 0 = disable adaptive scale." );
+ConVar cl_unit_anim_hz_count_full( "cl_unit_anim_hz_count_full", "40", FCVAR_ARCHIVE,
+	"At or below this many animating units, use cl_unit_anim_hz." );
+ConVar cl_unit_anim_hz_count_min( "cl_unit_anim_hz_count_min", "200", FCVAR_ARCHIVE,
+	"At or above this many animating units, use cl_unit_anim_hz_min." );
 ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "1500", FCVAR_ARCHIVE,
 	"Units closer than this (or selected) always animate at full frame rate." );
+
+// Per-frame crowd size used by anim + bone-setup adaptive rates.
+static int s_nUnitCrowdFrame = -1;
+static int s_nUnitsAnimatingThisFrame = 0;
+static int s_nUnitsAnimatingLastFrame = 0;
+
+static void UnitCrowd_NoteAnimatingUnit()
+{
+	if ( s_nUnitCrowdFrame != gpGlobals->framecount )
+	{
+		s_nUnitsAnimatingLastFrame = s_nUnitsAnimatingThisFrame;
+		s_nUnitsAnimatingThisFrame = 0;
+		s_nUnitCrowdFrame = gpGlobals->framecount;
+	}
+	++s_nUnitsAnimatingThisFrame;
+}
+
+int UnitCrowd_GetAnimatingCount()
+{
+	return s_nUnitsAnimatingLastFrame;
+}
+
+float UnitCrowd_GetAdaptiveHz( float flBaseHz, float flMinHz, float flCountFull, float flCountMin )
+{
+	if ( flBaseHz <= 0.0f || flMinHz <= 0.0f || flMinHz >= flBaseHz )
+		return flBaseHz;
+
+	const float flCount = (float)s_nUnitsAnimatingLastFrame;
+	if ( flCount <= flCountFull )
+		return flBaseHz;
+
+	float flDenom = flCountMin - flCountFull;
+	if ( flDenom < 1.0f )
+		flDenom = 1.0f;
+
+	float t = ( flCount - flCountFull ) / flDenom;
+	if ( t < 0.0f ) t = 0.0f;
+	if ( t > 1.0f ) t = 1.0f;
+	return flBaseHz + t * ( flMinHz - flBaseHz );
+}
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -377,6 +423,8 @@ void CUnitBase::UpdateClientSideAnimation()
 {
 	if( m_bUpdateClientAnimations )
 	{
+		UnitCrowd_NoteAnimatingUnit();
+
 		// Eye yaw is not networked. The possessing player writes it from their
 		// command on this client only. Everyone else uses the replicated body
 		// yaw, which the server already updates while the unit is controlled.
@@ -393,7 +441,11 @@ void CUnitBase::UpdateClientSideAnimation()
 		float flStep = gpGlobals->frametime;
 		bool bAdvance = true;
 
-		const float flReducedHz = cl_unit_anim_hz.GetFloat();
+		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
+			cl_unit_anim_hz.GetFloat(),
+			cl_unit_anim_hz_min.GetFloat(),
+			cl_unit_anim_hz_count_full.GetFloat(),
+			cl_unit_anim_hz_count_min.GetFloat() );
 		if ( !bFullRate && flReducedHz > 0.0f )
 		{
 			// Accumulate real time and step the pose at a lower rate. Pose still

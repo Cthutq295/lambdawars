@@ -656,11 +656,25 @@ bool CUnitBase::AreAttacksPassable( CBaseEntity *pTarget )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+#ifdef CLIENT_DLL
+ConVar cl_unit_max_fx_per_frame( "cl_unit_max_fx_per_frame", "64", FCVAR_ARCHIVE,
+	"Max unit tracers+impacts per frame under army fire (0 = unlimited). Cuts Client Simulation spikes." );
+#endif
+
 void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 {
 	VPROF_BUDGET( "CUnitBase::FireBullets", VPROF_BUDGETGROUP_UNITS );
 
 	static int	tracerCount;
+#ifdef CLIENT_DLL
+	static int s_nFxFrame = -1;
+	static int s_nFxThisFrame = 0;
+	if ( s_nFxFrame != gpGlobals->framecount )
+	{
+		s_nFxFrame = gpGlobals->framecount;
+		s_nFxThisFrame = 0;
+	}
+#endif
 	trace_t		tr;
 	CAmmoDef*	pAmmoDef	= GetAmmoDef();
 	int			nDamageType	= pAmmoDef->DamageType(info.m_iAmmoType);
@@ -750,16 +764,27 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 			if( m_bServerDoImpactAndTracer )
 #endif // CLIENT_DLL
 			{
-				DoImpactEffect( tr, nDamageType );
+#ifdef CLIENT_DLL
+				const int nFxCap = cl_unit_max_fx_per_frame.GetInt();
+				const bool bDoFx = ( nFxCap <= 0 ) || ( s_nFxThisFrame < nFxCap );
+				if ( bDoFx )
+					++s_nFxThisFrame;
+#else
+				const bool bDoFx = true;
+#endif
+				if ( bDoFx )
+				{
+					DoImpactEffect( tr, nDamageType );
 
-				Vector vecTracerSrc = vec3_origin;
-				ComputeTracerStartPosition( info.m_vecSrc, &vecTracerSrc );
+					Vector vecTracerSrc = vec3_origin;
+					ComputeTracerStartPosition( info.m_vecSrc, &vecTracerSrc );
 
-				trace_t Tracer;
-				Tracer = tr;
-				Tracer.endpos = vecTracerDest;
+					trace_t Tracer;
+					Tracer = tr;
+					Tracer.endpos = vecTracerDest;
 
-				MakeTracer( vecTracerSrc, Tracer, pAmmoDef->TracerType(info.m_iAmmoType) );
+					MakeTracer( vecTracerSrc, Tracer, pAmmoDef->TracerType(info.m_iAmmoType) );
+				}
 			}
 		}
 	}
