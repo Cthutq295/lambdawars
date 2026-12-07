@@ -42,11 +42,14 @@ ConVar glow_outline_style( "glow_outline_style", "2", GLOW_FCVAR_FLAGS,
 ConVar glow_outline_auto_threshold( "glow_outline_auto_threshold", "16", GLOW_FCVAR_FLAGS,
 	"When glow_outline_style=2, switch to wireframe if at least this many glow objects are drawn." );
 ConVar glow_outline_half_res( "glow_outline_half_res", "1", GLOW_FCVAR_FLAGS,
-	"Render classic bloom glow models at half resolution before blur (cheaper, similar look)." );
+	"Render classic bloom glow models into the small FB (quarter-res) before blur. "
+	"Do not half-viewport _rt_FullFrameFB — that punches a visible hole in the scene." );
 
 CGlowObjectManager g_GlowObjectManager;
 
 static bool s_bGlowDrawWireframe = false;
+// When set, RenderGlowModels wrote straight into _rt_SmallFB0; skip downsample.
+static bool s_bGlowColorOnSmallFB = false;
 
 void CGlowObjectManager::RenderGlowEffects( const CViewSetup *pSetup, int nSplitScreenSlot )
 {
@@ -95,6 +98,7 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 
 	ITexture *pRtFullFrame = materials->FindTexture( FULL_FRAME_TEXTURE, TEXTURE_GROUP_RENDER_TARGET );
 
+	s_bGlowColorOnSmallFB = false;
 	int nGlowRtWidth = pSetup->width;
 	int nGlowRtHeight = pSetup->height;
 	if ( IsX360() )
@@ -104,15 +108,20 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 		nGlowRtHeight = GLOW_360_RT_HEIGHT;
 		SetRenderTargetAndViewPort( pRtGlowTexture360, nGlowRtWidth, nGlowRtHeight );
 	}
+	else if ( glow_outline_half_res.GetBool() )
+	{
+		// Draw glow colors into the dedicated small FB (not a half-viewport on
+		// _rt_FullFrameFB). Half-viewporting FullFrameFB clears/draws over the
+		// live scene and shows up as a solid-color "window" in the top-left
+		// quarter of the screen (very visible at 1440p).
+		ITexture *pRtSmall = materials->FindTexture( "_rt_SmallFB0", TEXTURE_GROUP_RENDER_TARGET );
+		nGlowRtWidth = MAX( 1, pSetup->width / 4 );
+		nGlowRtHeight = MAX( 1, pSetup->height / 4 );
+		SetRenderTargetAndViewPort( pRtSmall, nGlowRtWidth, nGlowRtHeight );
+		s_bGlowColorOnSmallFB = true;
+	}
 	else
 	{
-		// Half-res color pass: models are still drawn once, but into a smaller RT.
-		// The existing quarter-res blur softens the result so the look stays close.
-		if ( glow_outline_half_res.GetBool() )
-		{
-			nGlowRtWidth = MAX( 1, pSetup->width / 2 );
-			nGlowRtHeight = MAX( 1, pSetup->height / 2 );
-		}
 		SetRenderTargetAndViewPort( pRtFullFrame, nGlowRtWidth, nGlowRtHeight );
 	}
 	
@@ -403,55 +412,55 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 
 	//============================================
 	// Downsample _rt_FullFrameFB to _rt_SmallFB0
+	// (skipped when glow colors were already drawn into SmallFB0)
 	//============================================
 
-	// First clear the full target to black if we're not going to touch every pixel
-	if ( ( pRtQuarterSize0->GetActualWidth() != ( pSetup->width / 4 ) ) || ( pRtQuarterSize0->GetActualHeight() != ( pSetup->height / 4 ) ) )
+	if ( !s_bGlowColorOnSmallFB )
 	{
-		SetRenderTargetAndViewPort( pRtQuarterSize0, pRtQuarterSize0->GetActualWidth(), pRtQuarterSize0->GetActualHeight() );
-		pRenderContext->ClearColor3ub( 0, 0, 0 );
-		pRenderContext->ClearBuffers( true, false, false );
-	}
+		// First clear the full target to black if we're not going to touch every pixel
+		if ( ( pRtQuarterSize0->GetActualWidth() != ( pSetup->width / 4 ) ) || ( pRtQuarterSize0->GetActualHeight() != ( pSetup->height / 4 ) ) )
+		{
+			SetRenderTargetAndViewPort( pRtQuarterSize0, pRtQuarterSize0->GetActualWidth(), pRtQuarterSize0->GetActualHeight() );
+			pRenderContext->ClearColor3ub( 0, 0, 0 );
+			pRenderContext->ClearBuffers( true, false, false );
+		}
 
-	// Set the viewport
-	SetRenderTargetAndViewPort( pRtQuarterSize0, pSetup->width / 4, pSetup->height / 4 );
+		// Set the viewport
+		SetRenderTargetAndViewPort( pRtQuarterSize0, pSetup->width / 4, pSetup->height / 4 );
 
-	IMaterialVar *pbloomexpvar = pMatDownsample->FindVar( "$bloomexp", null );
-	if ( pbloomexpvar != NULL )
-	{
-		pbloomexpvar->SetFloatValue( 2.5f );
-	}
+		IMaterialVar *pbloomexpvar = pMatDownsample->FindVar( "$bloomexp", null );
+		if ( pbloomexpvar != NULL )
+		{
+			pbloomexpvar->SetFloatValue( 2.5f );
+		}
 
-	IMaterialVar *pbloomsaturationvar = pMatDownsample->FindVar( "$bloomsaturation", null );
-	if ( pbloomsaturationvar != NULL )
-	{
-		pbloomsaturationvar->SetFloatValue( 1.0f );
-	}
+		IMaterialVar *pbloomsaturationvar = pMatDownsample->FindVar( "$bloomsaturation", null );
+		if ( pbloomsaturationvar != NULL )
+		{
+			pbloomsaturationvar->SetFloatValue( 1.0f );
+		}
 
-	// note the -2's below. Thats because we are downsampling on each axis and the shader
-	// accesses pixels on both sides of the source coord
-	int nFullFbWidth = nSrcWidth;
-	int nFullFbHeight = nSrcHeight;
-	if ( IsX360() )
-	{
-		nFullFbWidth = GLOW_360_RT_WIDTH;
-		nFullFbHeight = GLOW_360_RT_HEIGHT;
-	}
-	else if ( glow_outline_half_res.GetBool() )
-	{
-		nFullFbWidth = MAX( 1, nSrcWidth / 2 );
-		nFullFbHeight = MAX( 1, nSrcHeight / 2 );
-	}
-	pRenderContext->DrawScreenSpaceRectangle( pMatDownsample, 0, 0, nSrcWidth/4, nSrcHeight/4,
-		0, 0, nFullFbWidth - 4, nFullFbHeight - 4,
-		pRtFullFrame->GetActualWidth(), pRtFullFrame->GetActualHeight() );
+		// note the -2's below. Thats because we are downsampling on each axis and the shader
+		// accesses pixels on both sides of the source coord
+		int nFullFbWidth = nSrcWidth;
+		int nFullFbHeight = nSrcHeight;
+		if ( IsX360() )
+		{
+			nFullFbWidth = GLOW_360_RT_WIDTH;
+			nFullFbHeight = GLOW_360_RT_HEIGHT;
+		}
+		pRenderContext->DrawScreenSpaceRectangle( pMatDownsample, 0, 0, nSrcWidth/4, nSrcHeight/4,
+			0, 0, nFullFbWidth - 4, nFullFbHeight - 4,
+			pRtFullFrame->GetActualWidth(), pRtFullFrame->GetActualHeight() );
 
-	if ( IsX360() )
-	{
-		// Need to reset viewport to full size so we can also copy the cleared black pixels around the border
-		SetRenderTargetAndViewPort( pRtQuarterSize0, pRtQuarterSize0->GetActualWidth(), pRtQuarterSize0->GetActualHeight() );
-		pRenderContext->CopyRenderTargetToTextureEx( pRtQuarterSize0, 0, NULL, NULL );
+		if ( IsX360() )
+		{
+			// Need to reset viewport to full size so we can also copy the cleared black pixels around the border
+			SetRenderTargetAndViewPort( pRtQuarterSize0, pRtQuarterSize0->GetActualWidth(), pRtQuarterSize0->GetActualHeight() );
+			pRenderContext->CopyRenderTargetToTextureEx( pRtQuarterSize0, 0, NULL, NULL );
+		}
 	}
+	s_bGlowColorOnSmallFB = false;
 
 	//============================//
 	// Guassian blur x rt0 to rt1 //
