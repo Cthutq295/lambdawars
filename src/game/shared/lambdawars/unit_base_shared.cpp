@@ -691,9 +691,12 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 
 	iNumShots = info.m_iShots;
 	flActualDamage = info.m_flDamage;
-	if ( flActualDamage == 0.0 )
+
+	// Resolve default ammo damage once up front. Do not touch tr.m_pEnt here —
+	// the trace has not run yet (was uninitialized and could crash under mass fire).
+	if ( flActualDamage == 0.0 && g_pGameRules )
 	{
-		flActualDamage = g_pGameRules->GetAmmoDamage( pAttacker, tr.m_pEnt, info.m_iAmmoType );
+		flActualDamage = g_pGameRules->GetAmmoDamage( pAttacker, NULL, info.m_iAmmoType );
 	}
 
 	flActualDamage *= m_fAccuracy; // Pretty much a damage modifier
@@ -728,7 +731,7 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 		Vector vecTracerDest = tr.endpos;
 
 		// do damage, paint decals
-		if (tr.fraction != 1.0)
+		if (tr.fraction != 1.0 && tr.m_pEnt)
 		{
 			CTakeDamageInfo dmgInfo( pAttacker, pAttacker, flActualDamage, nDamageType );
 			CalculateBulletDamageForce( &dmgInfo, info.m_iAmmoType, vecDir, tr.endpos );
@@ -737,7 +740,7 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 #ifdef ENABLE_PYTHON
 			dmgInfo.SetAttributes( info.m_Attributes );
 #endif // ENABLE_PYTHON
-			(dynamic_cast<CBaseEntity *>(tr.m_pEnt))->DispatchTraceAttack( dmgInfo, vecDir, &tr );
+			tr.m_pEnt->DispatchTraceAttack( dmgInfo, vecDir, &tr );
 
 			// Effects only, FireBullets should be called on the client.
 			// Dispatching on the server generates far too many events/data!
