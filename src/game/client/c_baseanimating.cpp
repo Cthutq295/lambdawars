@@ -3670,7 +3670,11 @@ int C_BaseAnimating::InternalDrawModel( int flags, const RenderableInstance_t &i
 			}
 		}
 
-		DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		// A null bone array is what studiorender SSE-loads and AVs on under huge armies.
+		if ( pBoneToWorld )
+		{
+			DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		}
 	}
 
 	if ( bUsingStencil )

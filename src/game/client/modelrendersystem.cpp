@@ -204,7 +204,8 @@ extern IModelRenderSystem *g_pModelRenderSystem = &s_ModelRenderSystem;
 CModelRenderSystem::CModelRenderSystem()
 {
 	m_bHasInstanceData = false;
-	m_BoneToWorld.Init( 1 * 1024 * 1024, 32 * 1024, 0, 32 );
+	// 1MB overflowed around ~270 on-screen units (null bone ptr -> studiorender AV).
+	m_BoneToWorld.Init( 8 * 1024 * 1024, 64 * 1024, 0, 32 );
 }
 
 CModelRenderSystem::~CModelRenderSystem()
@@ -650,11 +651,14 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 
 		// Force setup of attachments if we're going to use an illumposition
 		const int nAttachmentMask = ( list.m_pStudioHdr->IllumPositionAttachmentIndex() > 0 ) ? BONE_USED_BY_ATTACHMENT : 0;
+		const int nDrawCount = list.m_nCount;
 		for ( int j = 0; j < list.m_nSetupBoneCount; ++j )
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
 			const int nBoneMask = BONE_USED_BY_VERTEX_AT_LOD( pModel->m_nLOD ) | nAttachmentMask;
 			pModel->m_pBoneToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
+			if ( !pModel->m_pBoneToWorld )
+				continue;
 			const bool bOk = pModel->m_Entry.m_pRenderable->SetupBones( pModel->m_pBoneToWorld, nBoneCount, nBoneMask, flCurTime );
 			if ( !bOk )
 			{
@@ -663,6 +667,21 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 					SetIdentityMatrix( pModel->m_pBoneToWorld[k] );
 				}
 			}
+		}
+
+		// Drop drawn instances with no bone matrices so studiorender never SSE-loads NULL.
+		if ( nDrawCount > 0 )
+		{
+			int nKept = 0;
+			for ( int j = 0; j < nDrawCount; ++j )
+			{
+				if ( !list.m_pRenderModels[j].m_pBoneToWorld )
+					continue;
+				if ( nKept != j )
+					list.m_pRenderModels[nKept] = list.m_pRenderModels[j];
+				++nKept;
+			}
+			list.m_nCount = nKept;
 		}
 
 		if ( list.m_nCount == 0 )
@@ -695,13 +714,31 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 		for ( int j = 0; j < list.m_nCount; ++j )
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
+			if ( !pModel->m_pBoneToWorld )
+			{
+				pModel->m_pPoseToWorld = NULL;
+				continue;
+			}
 			CMatRenderData< matrix3x4a_t > rdPoseToWorld( m_pRenderContext, nBoneCount );
 			pModel->m_pPoseToWorld = rdPoseToWorld.Base();
+			if ( !pModel->m_pPoseToWorld )
+				continue;
 			for ( int b = 0; b < nBoneCount; b++ )
 			{
 				ConcatTransforms_Aligned( pModel->m_pBoneToWorld[b], pPoseToBone[b], pModel->m_pPoseToWorld[b] );
 			}
 		}
+
+		int nKept = 0;
+		for ( int j = 0; j < list.m_nCount; ++j )
+		{
+			if ( !list.m_pRenderModels[j].m_pPoseToWorld )
+				continue;
+			if ( nKept != j )
+				list.m_pRenderModels[nKept] = list.m_pRenderModels[j];
+			++nKept;
+		}
+		list.m_nCount = nKept;
 	}
 }
 
@@ -726,6 +763,8 @@ void CModelRenderSystem::SetupFlexes( int nModelTypeCount, ModelListByType_t *pM
 			CMatRenderData< float > rdFlexWeights( m_pRenderContext );
 			CMatRenderData< float > rdDelayedFlexWeights( m_pRenderContext );
 			pModel->m_pFlexWeights = rdFlexWeights.Lock( nFlexCount );
+			if ( !pModel->m_pFlexWeights )
+				continue;
 			if ( bUsesDelayedWeights )
 			{
 				pModel->m_pDelayedFlexWeights = rdDelayedFlexWeights.Lock( nFlexCount );
