@@ -20,6 +20,7 @@
 #include "hl2wars_util_shared.h"
 #include "iinput.h"
 #include "networkstringtable_clientdll.h"
+#include "view.h"
 
 #include "unit_baseanimstate.h"
 
@@ -362,6 +363,13 @@ bool CUnitBase::ShouldDraw( void )
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
 
+// Throttle client animstate updates for far units when many are moving at once.
+// Near/selected units always animate fully — no visible quality loss up close.
+ConVar cl_unit_anim_max( "cl_unit_anim_max", "120", FCVAR_ARCHIVE,
+	"Max units that advance full client animstate per frame (0 = unlimited)." );
+static int s_nUnitAnimFrame = -1;
+static int s_nUnitAnimsThisFrame = 0;
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -377,14 +385,44 @@ void CUnitBase::UpdateClientSideAnimation()
 			m_fEyeYaw = EyeAngles()[YAW];
 		}
 
-		if( GetSequence() != -1 )
-			FrameAdvance( gpGlobals->frametime );
-
-		if( m_pAnimState )
+		bool bDoFullAnim = true;
+		const int nMaxAnim = cl_unit_anim_max.GetInt();
+		if ( nMaxAnim > 0 )
 		{
-			m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, gpGlobals->frametime );
+			if ( s_nUnitAnimFrame != gpGlobals->framecount )
+			{
+				s_nUnitAnimFrame = gpGlobals->framecount;
+				s_nUnitAnimsThisFrame = 0;
+			}
 
-			m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
+			const bool bSelected = ( m_SelectedByPlayers.Count() > 0 );
+			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+			const bool bNear = flDistSqr < 1500.0f * 1500.0f;
+			if ( bSelected || ( bNear && s_nUnitAnimsThisFrame < nMaxAnim ) )
+			{
+				++s_nUnitAnimsThisFrame;
+			}
+			else if ( s_nUnitAnimsThisFrame >= nMaxAnim )
+			{
+				bDoFullAnim = false;
+			}
+			else
+			{
+				++s_nUnitAnimsThisFrame;
+			}
+		}
+
+		if ( bDoFullAnim )
+		{
+			if( GetSequence() != -1 )
+				FrameAdvance( gpGlobals->frametime );
+
+			if( m_pAnimState )
+			{
+				m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, gpGlobals->frametime );
+
+				m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
+			}
 		}
 	}
 

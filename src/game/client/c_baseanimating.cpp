@@ -2609,6 +2609,17 @@ ConVar cl_warn_thread_contested_bone_setup("cl_warn_thread_contested_bone_setup"
 ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 //ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", ( IsX360() ) ? "1" : "0", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 
+#ifdef HL2WARS_DLL
+// Large armies can null-deref inside studiorender during parallel SetupBones.
+// Cap keeps full bone setup on the nearest/selected units; overflow reuses cache.
+ConVar cl_unit_bonesetup_max( "cl_unit_bonesetup_max", "96", FCVAR_ARCHIVE,
+	"Max units that get a full bone setup per frame (0 = unlimited). Nearest/selected preferred." );
+ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "64", FCVAR_ARCHIVE,
+	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
+static int s_nUnitBoneSetupFrame = -1;
+static int s_nUnitBoneSetupsThisFrame = 0;
+#endif // HL2WARS_DLL
+
 //-----------------------------------------------------------------------------
 // Purpose: Do the default sequence blending rules as done in HL1
 //-----------------------------------------------------------------------------
@@ -2737,7 +2748,17 @@ void C_BaseAnimating::ThreadedBoneSetup()
 			nCount = g_PreviousBoneSetups.Count();
 
 			g_bInThreadedBoneSetup = true;
-			if ( cl_threaded_bone_setup.GetInt() == 1 )
+			bool bUseThreaded = ( cl_threaded_bone_setup.GetInt() == 1 );
+#ifdef HL2WARS_DLL
+			// Mass simultaneous unit animation has crashed in studiorender under
+			// parallel bone setup; fall back to serial above the safety threshold.
+			const int nForceSerial = cl_unit_bonesetup_force_serial.GetInt();
+			if ( nForceSerial > 0 && nCount > nForceSerial )
+			{
+				bUseThreaded = false;
+			}
+#endif // HL2WARS_DLL
+			if ( bUseThreaded )
 			{
 				CParallelProcessor<C_BaseAnimating *, CFuncJobItemProcessor<C_BaseAnimating *>, 2 > processor;
 				processor.m_ItemProcessor.Init( &SetupBonesOnBaseAnimating, &PreThreadedBoneSetup, &PostThreadedBoneSetup );
@@ -2793,6 +2814,46 @@ bool C_BaseAnimating::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, 
 
 	if ( GetSequence() == -1 )
 		 return false;
+
+#ifdef HL2WARS_DLL
+	// Budget full unit bone setups when huge armies are on screen / animating.
+	// Selected + near-camera units always get a full setup (no quality loss for
+	// what the player is looking at); overflow reuses the prior bone cache.
+	if ( IsUnit() && !g_bInThreadedBoneSetup )
+	{
+		const int nMax = cl_unit_bonesetup_max.GetInt();
+		if ( nMax > 0 )
+		{
+			if ( s_nUnitBoneSetupFrame != gpGlobals->framecount )
+			{
+				s_nUnitBoneSetupFrame = gpGlobals->framecount;
+				s_nUnitBoneSetupsThisFrame = 0;
+			}
+
+			// Near-camera units keep full bone setup (selected armies are usually close).
+			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+			const bool bPriority = ( flDistSqr < 1500.0f * 1500.0f ) && ( s_nUnitBoneSetupsThisFrame < nMax );
+
+			if ( !bPriority && s_nUnitBoneSetupsThisFrame >= nMax )
+			{
+				if ( boneMask == -1 )
+					boneMask = m_iPrevBoneMask;
+				if ( ( m_BoneAccessor.GetReadableBones() & boneMask ) == boneMask )
+				{
+					if ( pBoneToWorldOut && nMaxBones >= m_CachedBoneData.Count() )
+					{
+						memcpy( pBoneToWorldOut, m_CachedBoneData.Base(), sizeof( matrix3x4a_t ) * m_CachedBoneData.Count() );
+					}
+					return true;
+				}
+			}
+			else
+			{
+				++s_nUnitBoneSetupsThisFrame;
+			}
+		}
+	}
+#endif // HL2WARS_DLL
 
 	if ( boneMask == -1 )
 	{
