@@ -200,6 +200,7 @@ CUnitBase::CUnitBase() : m_fAccuracy(1.0f), m_bCanBeSeen(true)
 	SetPredictionEligible( true );
 
 	m_bUpdateClientAnimations = true;
+	m_flClientAnimAccum = 0.0f;
 
 	m_pTeamColorGlowEffect = NULL;
 #endif // CLIENT_DLL

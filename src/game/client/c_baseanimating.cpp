@@ -2610,14 +2610,14 @@ ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel
 //ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", ( IsX360() ) ? "1" : "0", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 
 #ifdef HL2WARS_DLL
-// Large armies can null-deref inside studiorender during parallel SetupBones.
-// Cap keeps full bone setup on the nearest/selected units; overflow reuses cache.
-ConVar cl_unit_bonesetup_max( "cl_unit_bonesetup_max", "72", FCVAR_ARCHIVE,
-	"Max units that get a full bone setup per frame (0 = unlimited). Nearest/selected preferred." );
+// Large armies can exhaust MaterialSystem render data / crash in studiorender.
+// Prefer reduced bone-setup rate over skipping first setup (skipping ? T-pose).
+ConVar cl_unit_bonesetup_hz( "cl_unit_bonesetup_hz", "10", FCVAR_ARCHIVE,
+	"Reduced SetupBones rate (Hz) for non-priority units that already have a bone cache. 0 = always full." );
+ConVar cl_unit_bonesetup_full_dist( "cl_unit_bonesetup_full_dist", "1500", FCVAR_ARCHIVE,
+	"Units closer than this always get full-rate bone setup." );
 ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
 	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
-static int s_nUnitBoneSetupFrame = -1;
-static int s_nUnitBoneSetupsThisFrame = 0;
 #endif // HL2WARS_DLL
 
 //-----------------------------------------------------------------------------
@@ -2816,40 +2816,33 @@ bool C_BaseAnimating::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, 
 		 return false;
 
 #ifdef HL2WARS_DLL
-	// Budget full unit bone setups when huge armies are on screen / animating.
-	// Selected + near-camera units always get a full setup (no quality loss for
-	// what the player is looking at); overflow reuses the prior bone cache.
+	// Reduced-rate bone setup for distant units. Never skip if we have no valid
+	// bone cache yet — that was causing newly spawned crowd units to T-pose.
 	if ( IsUnit() && !g_bInThreadedBoneSetup )
 	{
-		const int nMax = cl_unit_bonesetup_max.GetInt();
-		if ( nMax > 0 )
+		if ( boneMask == -1 )
+			boneMask = m_iPrevBoneMask;
+
+		const float flFullDist = cl_unit_bonesetup_full_dist.GetFloat();
+		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+		const bool bFullRate = ( flDistSqr < flFullDist * flFullDist );
+		const float flReducedHz = cl_unit_bonesetup_hz.GetFloat();
+		const bool bHasCache =
+			( m_CachedBoneData.Count() > 0 ) &&
+			( ( m_BoneAccessor.GetReadableBones() & boneMask ) == boneMask );
+
+		if ( !bFullRate && bHasCache && flReducedHz > 0.0f )
 		{
-			if ( s_nUnitBoneSetupFrame != gpGlobals->framecount )
+			const float flInterval = 1.0f / flReducedHz;
+			// Stagger by entindex so armies don't all rebuild bones together.
+			const float flPhase = ( entindex() & 15 ) * ( flInterval / 16.0f );
+			if ( ( currentTime + flPhase - m_flLastBoneSetupTime ) < flInterval )
 			{
-				s_nUnitBoneSetupFrame = gpGlobals->framecount;
-				s_nUnitBoneSetupsThisFrame = 0;
-			}
-
-			// Near-camera units keep full bone setup (selected armies are usually close).
-			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
-			const bool bPriority = ( flDistSqr < 1500.0f * 1500.0f ) && ( s_nUnitBoneSetupsThisFrame < nMax );
-
-			if ( !bPriority && s_nUnitBoneSetupsThisFrame >= nMax )
-			{
-				if ( boneMask == -1 )
-					boneMask = m_iPrevBoneMask;
-				if ( ( m_BoneAccessor.GetReadableBones() & boneMask ) == boneMask )
+				if ( pBoneToWorldOut && nMaxBones >= m_CachedBoneData.Count() )
 				{
-					if ( pBoneToWorldOut && nMaxBones >= m_CachedBoneData.Count() )
-					{
-						memcpy( pBoneToWorldOut, m_CachedBoneData.Base(), sizeof( matrix3x4a_t ) * m_CachedBoneData.Count() );
-					}
-					return true;
+					memcpy( pBoneToWorldOut, m_CachedBoneData.Base(), sizeof( matrix3x4a_t ) * m_CachedBoneData.Count() );
 				}
-			}
-			else
-			{
-				++s_nUnitBoneSetupsThisFrame;
+				return true;
 			}
 		}
 	}

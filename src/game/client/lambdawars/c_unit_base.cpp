@@ -363,12 +363,12 @@ bool CUnitBase::ShouldDraw( void )
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
 
-// Throttle client animstate updates for far units when many are moving at once.
-// Near/selected units always animate fully — no visible quality loss up close.
-ConVar cl_unit_anim_max( "cl_unit_anim_max", "80", FCVAR_ARCHIVE,
-	"Max units that advance full client animstate per frame (0 = unlimited)." );
-static int s_nUnitAnimFrame = -1;
-static int s_nUnitAnimsThisFrame = 0;
+// Crowd animation: keep full Hz up close; step distant units at a lower anim rate
+// instead of skipping updates (skipping caused T-poses / stuttering).
+ConVar cl_unit_anim_hz( "cl_unit_anim_hz", "12", FCVAR_ARCHIVE,
+	"Reduced client anim rate (Hz) for non-priority units. 0 = always full rate." );
+ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "1500", FCVAR_ARCHIVE,
+	"Units closer than this (or selected) always animate at full frame rate." );
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -385,41 +385,47 @@ void CUnitBase::UpdateClientSideAnimation()
 			m_fEyeYaw = EyeAngles()[YAW];
 		}
 
-		bool bDoFullAnim = true;
-		const int nMaxAnim = cl_unit_anim_max.GetInt();
-		if ( nMaxAnim > 0 )
-		{
-			if ( s_nUnitAnimFrame != gpGlobals->framecount )
-			{
-				s_nUnitAnimFrame = gpGlobals->framecount;
-				s_nUnitAnimsThisFrame = 0;
-			}
+		const bool bSelected = ( m_SelectedByPlayers.Count() > 0 );
+		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+		const float flFullDist = cl_unit_anim_full_dist.GetFloat();
+		const bool bFullRate = bSelected || ( flDistSqr < flFullDist * flFullDist );
 
-			const bool bSelected = ( m_SelectedByPlayers.Count() > 0 );
-			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
-			const bool bNear = flDistSqr < 1500.0f * 1500.0f;
-			if ( bSelected || ( bNear && s_nUnitAnimsThisFrame < nMaxAnim ) )
+		float flStep = gpGlobals->frametime;
+		bool bAdvance = true;
+
+		const float flReducedHz = cl_unit_anim_hz.GetFloat();
+		if ( !bFullRate && flReducedHz > 0.0f )
+		{
+			// Accumulate real time and step the pose at a lower rate. Pose still
+			// advances by the full accumulated dt, so motion stays correct — just
+			// less smooth, which is what we want under huge armies.
+			m_flClientAnimAccum += gpGlobals->frametime;
+			const float flInterval = 1.0f / flReducedHz;
+			// Stagger units so they don't all step on the same frame.
+			const float flPhase = ( entindex() & 15 ) * ( flInterval / 16.0f );
+			if ( m_flClientAnimAccum + flPhase < flInterval )
 			{
-				++s_nUnitAnimsThisFrame;
-			}
-			else if ( s_nUnitAnimsThisFrame >= nMaxAnim )
-			{
-				bDoFullAnim = false;
+				bAdvance = false;
 			}
 			else
 			{
-				++s_nUnitAnimsThisFrame;
+				flStep = m_flClientAnimAccum;
+				m_flClientAnimAccum = 0.0f;
 			}
 		}
+		else
+		{
+			m_flClientAnimAccum = 0.0f;
+		}
 
-		if ( bDoFullAnim )
+		if ( bAdvance )
 		{
 			if( GetSequence() != -1 )
-				FrameAdvance( gpGlobals->frametime );
+				FrameAdvance( flStep );
 
 			if( m_pAnimState )
 			{
-				m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, gpGlobals->frametime );
+				m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, flStep );
 
 				m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
 			}
