@@ -44,8 +44,6 @@ public:
 	virtual int		KeyInput( int down, ButtonCode_t keynum, const char *pszCurrentBinding );
 
 	virtual void	Update( void );
-	virtual void	OverrideView( CViewSetup *pSetup );
-	virtual bool	ShouldDrawCrosshair( void );
 
 private:
 	void UpdatePostProcessingEffects();

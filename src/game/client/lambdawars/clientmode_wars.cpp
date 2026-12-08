@@ -7,8 +7,6 @@
 
 #include "cbase.h"
 #include "clientmode_wars.h"
-#include "possession_crosshair.h"
-#include "possession_camera.h"
 #include "vgui_int.h"
 #include "ienginevgui.h"
 #include "cdll_client_int.h"
@@ -553,22 +551,6 @@ void ClientModeSDK::Update( void )
 	BaseClass::Update();
 
 	UpdatePostProcessingEffects();
-}
-
-void ClientModeSDK::OverrideView( CViewSetup *pSetup )
-{
-	BaseClass::OverrideView( pSetup );
-	ApplyPossessionZoom( pSetup );
-}
-
-bool ClientModeSDK::ShouldDrawCrosshair( void )
-{
-	// The stock crosshair is locked to screen center. While possessing in
-	// third person, the aim point is drawn by the possession crosshair.
-	if ( PossessionCrosshairActive() )
-		return false;
-
-	return BaseClass::ShouldDrawCrosshair();
 }
 
 void ClientModeSDK::UpdatePostProcessingEffects()
