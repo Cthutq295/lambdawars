@@ -13,10 +13,10 @@
 #include "recast/recast_offmesh_connection.h"
 #endif // CLIENT_DLL
 
-#include "detour/DetourNavMeshBuilder.h"
-#include "detour/DetourCommon.h"
-#include "detourtilecache/DetourTileCache.h"
-#include "detourtilecache/DetourTileCacheBuilder.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourCommon.h"
+#include "DetourTileCache.h"
+#include "DetourTileCacheBuilder.h"
 
 #include "fastlz/fastlz.h"
 

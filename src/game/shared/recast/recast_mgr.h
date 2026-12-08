@@ -13,7 +13,7 @@
 
 #include "tier1/utldict.h"
 #include "tier1/utlmap.h"
-#include "detourtilecache/DetourTileCache.h"
+#include "DetourTileCache.h"
 #include "recast_imgr.h"
 
 class CRecastMesh;

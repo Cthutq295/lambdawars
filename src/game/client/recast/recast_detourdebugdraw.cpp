@@ -22,9 +22,9 @@
 
 #include "recast_debugdraw.h"
 #include "recast_detourdebugdraw.h"
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourCommon.h"
-#include "detour/DetourNode.h"
+#include "DetourNavMesh.h"
+#include "DetourCommon.h"
+#include "DetourNode.h"
 
 #include "recast/recast_mesh.h"
 

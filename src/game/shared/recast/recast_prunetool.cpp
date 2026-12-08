@@ -22,8 +22,8 @@
 #include "recast/recast_mesh.h"
 #include "recast/recast_common.h"
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourCommon.h"
+#include "DetourNavMesh.h"
+#include "DetourCommon.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

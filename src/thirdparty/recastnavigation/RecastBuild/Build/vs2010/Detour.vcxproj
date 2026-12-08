@@ -130,6 +130,8 @@
   <ItemGroup>
     <ClCompile Include="..\..\..\Detour\Source\DetourAlloc.cpp">
     </ClCompile>
+    <ClCompile Include="..\..\..\Detour\Source\DetourAssert.cpp">
+    </ClCompile>
     <ClCompile Include="..\..\..\Detour\Source\DetourCommon.cpp">
     </ClCompile>
     <ClCompile Include="..\..\..\Detour\Source\DetourNavMesh.cpp">

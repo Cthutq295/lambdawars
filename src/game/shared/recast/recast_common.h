@@ -11,7 +11,7 @@
 #pragma once
 #endif
 
-#include "detour/DetourAssert.h"
+#include "DetourAssert.h"
 
 class PolyRefArray
 {

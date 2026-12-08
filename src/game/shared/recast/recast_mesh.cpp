@@ -29,9 +29,9 @@
 #include "recast/recast_tilecache_helpers.h"
 #include "recast/recast_common.h"
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourNavMeshBuilder.h"
-#include "detour/DetourCommon.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourCommon.h"
 
 #ifndef CLIENT_DLL
 #include "unit_navigator.h"

@@ -19,9 +19,9 @@
 #ifndef RECAST_DETOURDEBUGDRAW_H
 #define RECAST_DETOURDEBUGDRAW_H
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourNavMeshQuery.h"
-#include "detourtilecache/DetourTileCacheBuilder.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshQuery.h"
+#include "DetourTileCacheBuilder.h"
 
 enum DrawNavMeshFlags
 {

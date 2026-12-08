@@ -236,3 +236,5 @@ src/lib/public/libcef_d.lib
 src/lib/public/libcef_dll_wrapper_d.lib
 
 src/vice3
+
+.idea/

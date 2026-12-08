@@ -15,13 +15,13 @@
 #include "vstdlib/jobthread.h"
 #include "collisionutils.h"
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourNavMeshBuilder.h"
-#include "detour/DetourNavMeshQuery.h"
-#include "detour/DetourCommon.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourNavMeshQuery.h"
+#include "DetourCommon.h"
 
-#include "detourtilecache/DetourTileCache.h"
-#include "detourtilecache/DetourTileCacheBuilder.h"
+#include "DetourTileCache.h"
+#include "DetourTileCacheBuilder.h"
 
 #include "ChunkyTriMesh.h"
 

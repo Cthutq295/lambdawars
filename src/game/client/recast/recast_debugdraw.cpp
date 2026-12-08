@@ -23,7 +23,7 @@
 #define _USE_MATH_DEFINES
 #include <string.h>
 #include "recast_debugdraw.h"
-#include "detour/DetourMath.h"
+#include "DetourMath.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

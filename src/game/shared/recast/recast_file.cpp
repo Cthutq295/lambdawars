@@ -18,10 +18,10 @@
 #include "datacache/imdlcache.h"
 #include <filesystem.h>
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourNavMeshQuery.h"
-#include "detourtilecache/DetourTileCache.h"
-#include "detourtilecache/DetourTileCacheBuilder.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshQuery.h"
+#include "DetourTileCache.h"
+#include "DetourTileCacheBuilder.h"
 
 #ifdef ENABLE_PYTHON
 	#include "srcpy.h"

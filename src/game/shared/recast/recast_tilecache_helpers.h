@@ -11,8 +11,8 @@
 #pragma once
 #endif
 
-#include "detourtilecache/DetourTileCache.h"
-#include "detourtilecache/DetourTileCacheBuilder.h"
+#include "DetourTileCache.h"
+#include "DetourTileCacheBuilder.h"
 
 class CMapMesh;
 
