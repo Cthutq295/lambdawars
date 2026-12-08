@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -46,6 +46,7 @@ public:
 	virtual bool					ShouldRegenerateOriginFromCellBits() const;
 
 	virtual Vector					EyePosition(void);
+	virtual bool					GetSoundSpatialization( SpatializationInfo_t& info );
 	virtual void					ThirdPersonSwitch( bool bThirdperson );
 	virtual void					UpdateCameraMode();
 

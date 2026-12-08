@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_avatar_handler.h"
 #include "src_cef_vtf_handler.h"
 #include <filesystem.h>
@@ -28,7 +30,7 @@ CefRefPtr<CefResourceHandler> AvatarSchemeHandlerFactory::Create(CefRefPtr<CefBr
 											const CefString& scheme_name,
 											CefRefPtr<CefRequest> request)
 {
-	CefRefPtr<CefResourceHandler> pResourceHandler = NULL;
+	CefRefPtr<CefResourceHandler> pResourceHandler = nullptr;
 
 	if ( steamapicontext->SteamFriends() && steamapicontext->SteamUtils() )
 	{

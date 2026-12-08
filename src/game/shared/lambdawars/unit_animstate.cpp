@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -171,6 +171,8 @@ UnitAnimState::UnitAnimState(boost::python::object outer, UnitAnimConfig &animco
 	m_bUseCombatState = false;
 	m_fCombatStateTime = 0.0f;
 	m_bCombatStateIfEnemy = false;
+	m_flMoveIntentTime = 0.0f;
+	m_flMoveIntentSpeed = 0.0f;
 
 	m_AnimConfig = animconfig;
 	m_pActivityMap = NULL;
@@ -481,6 +483,32 @@ bool UnitAnimState::HandleJumping( Activity &idealActivity )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: XY speed for idle/run selection. Held across predicted velocity dips.
+// Output : float
+//-----------------------------------------------------------------------------
+float UnitAnimState::GetSmoothedXYSpeed()
+{
+	float speed = GetOuterXYSpeed();
+#ifdef CLIENT_DLL
+	// Possession predicts the move on the owning client. GetAbsVelocity is only
+	// filled while that command is applied, then it drops to 0 until the next
+	// one. CalcMainActivity was reading that dip as idle and restarting the
+	// stand sequence on top of the run. Other clients estimate speed from the
+	// interpolated origin, so they never saw it.
+	if ( speed > MOVING_MINIMUM_SPEED )
+	{
+		m_flMoveIntentTime = gpGlobals->curtime;
+		m_flMoveIntentSpeed = speed;
+		return speed;
+	}
+
+	if ( gpGlobals->curtime - m_flMoveIntentTime < 0.15f )
+		return m_flMoveIntentSpeed;
+#endif
+	return speed;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 // Input  :  - 
 // Output : Activity
@@ -501,7 +529,7 @@ Activity UnitAnimState::CalcMainActivity()
 		{
 			idealActivity = ACT_MP_JUMP_FLOAT;
 		}
-		else if ( GetOuterXYSpeed() > MOVING_MINIMUM_SPEED )
+		else if ( GetSmoothedXYSpeed() > MOVING_MINIMUM_SPEED )
 		{
 			idealActivity = ACT_RUN;
 		}
@@ -823,11 +851,9 @@ float UnitAnimState::GetInterpolatedGroundSpeed()
 
 float UnitAnimState::CalcMovementPlaybackRate( bool *bIsMoving )
 {
-	// Determine ideal playback rate
-	Vector vel;
-	GetOuterAbsVelocity( vel );
-
-	float speed = vel.Length2D();
+	// Determine ideal playback rate. Use the held speed so a predicted dip
+	// does not zero the 9-way move pose in the same frames the run sequence is held.
+	float speed = GetSmoothedXYSpeed();
 	bool isMoving = ( speed > MOVING_MINIMUM_SPEED );
 
 	*bIsMoving = false;

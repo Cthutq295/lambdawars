@@ -630,12 +630,8 @@ void CUnitBase::TraceAttack( const CTakeDamageInfo &info, const Vector &vecDir, 
 //-----------------------------------------------------------------------------
 void CUnitBase::DoMuzzleFlash()
 {
-	if( GetCommander() )
-	{
-		// Muzzleflash viewmodels
-		GetCommander()->DoMuzzleFlash();
-	}
-
+	// Do not also flash the commander's viewmodel. That flash is parented to
+	// the eyes, so while possessing it draws on the body next to the unit muzzle.
 	BaseClass::DoMuzzleFlash();
 }
 

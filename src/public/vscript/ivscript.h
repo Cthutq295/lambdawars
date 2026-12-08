@@ -434,7 +434,7 @@ struct ScriptVariant_t
 	{
 		DevWarning( "No free conversion of string or vector script variant right now\n" );
 		// If want to support this, probably need to malloc string and require free on other side [3/24/2008 tom]
-		*pDest = "";
+		*pDest = (char *)"";
 		return false;
 	}
 
@@ -521,10 +521,12 @@ private:
 #define BEGIN_SCRIPTDESC( className, baseClass, description )								BEGIN_SCRIPTDESC_NAMED( className, baseClass, #className, description )
 #define BEGIN_SCRIPTDESC_ROOT( className, description )										BEGIN_SCRIPTDESC_ROOT_NAMED( className, #className, description )
 
-#ifdef MSVC
+#if defined( MSVC ) && _MSC_VER < 1900
 	#define DEFINE_SCRIPTDESC_FUNCTION( className, baseClass ) \
 		ScriptClassDesc_t * GetScriptDesc( className * )
 #else
+	// v145 no longer treats a non-template definition as the explicit specialization
+	// declared by GetScriptDesc<T>, so the specialization has to be defined directly.
 	#define DEFINE_SCRIPTDESC_FUNCTION( className, baseClass ) \
 		template <> ScriptClassDesc_t * GetScriptDesc<baseClass>( baseClass *); \
 		template <> ScriptClassDesc_t * GetScriptDesc<className>( className *)

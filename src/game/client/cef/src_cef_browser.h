@@ -48,7 +48,6 @@ class CefClientHandler : public CefClient,
                       public CefDisplayHandler,
                       public CefDownloadHandler,
 					  public CefDragHandler,
-                      public CefGeolocationHandler,
                       public CefKeyboardHandler,
                       public CefLifeSpanHandler,
                       public CefLoadHandler,
@@ -75,10 +74,7 @@ public:
 	virtual CefRefPtr<CefDragHandler> GetDragHandler() {
 		return this;
 	}
-	virtual CefRefPtr<CefGeolocationHandler> GetGeolocationHandler() {
-		return this;
-	}
-	virtual CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() {
+		virtual CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() {
 		return this;
 	}
 	virtual CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() {
@@ -96,6 +92,7 @@ public:
 
 	// Client
 	virtual bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+										CefRefPtr<CefFrame> frame,
 										CefProcessId source_process,
 										CefRefPtr<CefProcessMessage> message);
 
@@ -107,16 +104,21 @@ public:
 
 	// CefDisplayHandler methods
 	virtual bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+								cef_log_severity_t level,
 								const CefString& message,
 								const CefString& source,
 								int line);
+	virtual bool OnCursorChange(CefRefPtr<CefBrowser> browser,
+								CefCursorHandle cursor,
+								cef_cursor_type_t type,
+								const CefCursorInfo& custom_cursor_info);
 
 	// CefDownloadHandler methods
-	virtual void OnBeforeDownload(
+	virtual bool OnBeforeDownload(
 		CefRefPtr<CefBrowser> browser,
 		CefRefPtr<CefDownloadItem> download_item,
 		const CefString& suggested_name,
-		CefRefPtr<CefBeforeDownloadCallback> callback) {}
+		CefRefPtr<CefBeforeDownloadCallback> callback) { return false; }
 
 	// CefDragHandler methods
 	virtual bool OnDragEnter(CefRefPtr<CefBrowser> browser,
@@ -131,10 +133,12 @@ public:
 	virtual void OnBeforeClose(CefRefPtr<CefBrowser> browser);
 
 	virtual void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
-										TerminationStatus status);
+										TerminationStatus status,
+										int error_code,
+										const CefString& error_string);
 
 	// CefLoadHandler methods
-	virtual void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame);
+	virtual void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type);
 	virtual void OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int httpStatusCode);
 	virtual void OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, ErrorCode errorCode,
 							const CefString& errorText, const CefString& failedUrl);
@@ -148,12 +152,9 @@ public:
 	virtual bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
 								CefRefPtr<CefFrame> frame,
 								CefRefPtr<CefRequest> request,
+								bool user_gesture,
 								bool is_redirect);
 
-	virtual void OnResourceRedirect(CefRefPtr<CefBrowser> browser,
-								CefRefPtr<CefFrame> frame,
-								const CefString& old_url,
-								CefString& new_url);
 
 	// CefRenderHandler
 	void SetOSRHandler(CefRefPtr<SrcCefOSRRenderer> handler) {
@@ -198,7 +199,7 @@ private:
 		MT_OPENURL,
 	};
 	typedef struct messageData_t {
-		messageData_t() : type(MT_UNKNOWN), frame(NULL), data(NULL) {}
+		messageData_t() : type(MT_UNKNOWN), frame(nullptr), data(nullptr) {}
 		messageData_t( messageType_e type, CefRefPtr<CefFrame> frame, CefRefPtr<CefListValue> data ) :
 			type(type), frame(frame), data(data) {}
 		messageType_e type;
@@ -283,7 +284,7 @@ public:
 	// Load handler methods
 	virtual void OnLoadStart( CefRefPtr<CefFrame> frame );
 	virtual void OnLoadEnd( CefRefPtr<CefFrame> frame, int httpStatusCode );
-	virtual void OnLoadError( CefRefPtr<CefFrame> frame, int errorCode, const wchar_t *errorText, const wchar_t *failedUrl );
+	virtual void OnLoadError( CefRefPtr<CefFrame> frame, int errorCode, const CefString& errorText, const CefString& failedUrl );
 	virtual void OnLoadingStateChange( bool isLoading, bool canGoBack, bool canGoForward ) {}
 
 	virtual void OnContextCreated() {}
@@ -306,14 +307,14 @@ public:
 	CefRefPtr<JSObject>  ExecuteJavaScriptWithResult( const char *code, const char *script_url, int start_line = 0 );
 
 	CefRefPtr<JSObject> CreateGlobalObject( const char *name );
-	CefRefPtr<JSObject> CreateFunction( const char *name, CefRefPtr<JSObject> object = NULL, bool bHasCallback = false );
+	CefRefPtr<JSObject> CreateFunction( const char *name, CefRefPtr<JSObject> object = nullptr, bool bHasCallback = false );
 
 	void SendCallback( int *pCallbackID, CefRefPtr<CefListValue> methodargs );
 	void Invoke( CefRefPtr<JSObject> object, const char *methodname,  CefRefPtr<CefListValue> methodargs );
 	CefRefPtr<JSObject> InvokeWithResult( CefRefPtr<JSObject> object, const char *methodname,  CefRefPtr<CefListValue> methodargs );
 
 	// Method Handlers
-	virtual void OnMethodCall( CefString identifier, CefRefPtr<CefListValue> methodargs, int *pCallbackID = NULL );
+	virtual void OnMethodCall( CefString identifier, CefRefPtr<CefListValue> methodargs, int *pCallbackID = nullptr );
 
 	// Python methods
 #ifdef ENABLE_PYTHON
@@ -324,7 +325,7 @@ public:
 	boost::python::object PyGetMainFrame();
 
 	boost::python::object PyCreateGlobalObject( const char *name );
-	boost::python::object PyCreateFunction( const char *name, PyJSObject *object = NULL, bool hascallback = false );
+	boost::python::object PyCreateFunction( const char *name, PyJSObject *object = nullptr, bool hascallback = false );
 
 	boost::python::object PyExecuteJavaScriptWithResult( const char *code, const char *script_url, int start_line = 0 );
 	void PySendCallback( boost::python::object callbackid, boost::python::list methodargs );

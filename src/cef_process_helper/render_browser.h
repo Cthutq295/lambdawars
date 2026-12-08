@@ -32,7 +32,7 @@ public:
 						CefRefPtr<CefV8Value> object,
 						const CefV8ValueList& arguments,
 						CefRefPtr<CefV8Value>& retval,
-						CefString& exception) OVERRIDE;
+						CefString& exception) override;
 
 protected:
 	CefRefPtr<RenderBrowser> m_RenderBrowser;
@@ -51,7 +51,7 @@ public:
 						CefRefPtr<CefV8Value> object,
 						const CefV8ValueList& arguments,
 						CefRefPtr<CefV8Value>& retval,
-						CefString& exception) OVERRIDE;
+						CefString& exception) override;
 };
 
 // Browsers representation on render process (maintains js objects)
@@ -89,7 +89,7 @@ public:
 						const CefV8ValueList& arguments,
 						CefRefPtr<CefV8Value>& retval,
 						CefString& exception,
-						CefRefPtr<CefV8Value> callback = NULL );
+						CefRefPtr<CefV8Value> callback = nullptr );
 
 	bool DoCallback( int iCallbackID, CefRefPtr<CefListValue> methodargs );
 	bool Invoke( CefString identifier, CefString methodname, CefRefPtr<CefListValue> methodargs );

@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose:		Player for HL2Wars Game
 //
@@ -153,6 +153,8 @@ public:
 
 	void							SetControlledUnit( CBaseEntity *pUnit );
 	CBaseEntity *					GetControlledUnit() const;
+	bool							IsProximityVoice() const { return m_bProximityVoice; }
+	void							SetProximityVoice( bool bOn ) { m_bProximityVoice = bOn; }
 
 	// Mouse button checking
 	void							UpdateControl( void );
@@ -256,6 +258,8 @@ private:
 	CUtlVector<boost::python::object> m_vecActiveAbilities;
 #endif // ENABLE_PYTHON
 	CNetworkHandle( CBaseEntity, m_hControlledUnit );
+	// Held by +lwvoip. Separate from the normal team voice key.
+	bool m_bProximityVoice;
 
 	// Acknowledge tick
 	int m_iLastAckTickCount;

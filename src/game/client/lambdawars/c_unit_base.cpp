@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -369,9 +369,10 @@ void CUnitBase::UpdateClientSideAnimation()
 {
 	if( m_bUpdateClientAnimations )
 	{
-		// Yaw and Pitch are updated in UserCmd if the unit has a commander
-		// The eye pitch is computed by the locomotion component and directly stored in m_fEyePitch.
-		if( !GetCommander() )
+		// Eye yaw is not networked. The possessing player writes it from their
+		// command on this client only. Everyone else uses the replicated body
+		// yaw, which the server already updates while the unit is controlled.
+		if( GetCommander() != C_HL2WarsPlayer::GetLocalHL2WarsPlayer() )
 		{
 			m_fEyeYaw = EyeAngles()[YAW];
 		}

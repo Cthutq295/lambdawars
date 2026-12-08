@@ -8,6 +8,8 @@
 
 #include "cbase.h"
 
+#include "vgui_controls/EditablePanel.h" // complete for boost::python::type_id (MSVC 2015+)
+
 #include "srcpy_util.h"
 
 #include "util_shared.h"

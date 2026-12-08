@@ -10,6 +10,9 @@
 #pragma once
 #endif
 
+// Indicates to use the multithreaded message loop
+#define USE_MULTITHREADED_MESSAGELOOP
+
 #include "igamesystem.h"
 
 #ifdef WIN32
@@ -17,21 +20,11 @@
 	#undef CreateEvent
 #endif // WIN32
 
-#ifndef PYPP_GENERATION // FIXME: Generation compiler doesn't likes this...
-	// Src CEF
-	#include "src_cef_browser.h"
-	#include "src_cef_js.h"
-	#include "src_cef_vgui_panel.h"
-
-	// CEF
-	#include "include/cef_app.h"
-	#include "include/cef_browser.h"
-	#include "include/cef_frame.h"
-#else
-	class SrcCefBrowser;
-	class CefBrowser;
-	class CefKeyEventTraits;
-#endif // PYPP_GENERATION
+// Keep CEF SDK headers out of this public header so non-CEF translation units
+// can stay on C++14. CEF implementation files include the concrete headers.
+class SrcCefBrowser;
+class SrcCefVGUIPanel;
+class CefBrowser;
 
 extern ConVar g_debug_cef;
 
@@ -62,9 +55,6 @@ public:
 	void ProcessCompositionResult( wchar_t result );
 	void ProcessDeadChar( UINT message, WPARAM wParam, LPARAM lParam );
 #endif WIN32
-#ifndef PYPP_GENERATION // FIXME: Generation compiler doesn't likes this...
-	void SendKeyEventToBrowsers( const CefKeyEvent &keyevent );
-#endif // PYPP_GENERATION
 
 	int GetKeyModifiers();
 
@@ -98,67 +88,45 @@ private:
 	bool m_bHasKeyFocus;
 
 #ifdef WIN32
-	// Main Window..
 	HWND m_MainWindow;
-	// Stores the last mouse movement
 	short m_iLastMouseWheelDist;
 
-	// Stores last dead char vk and scancode
 	bool m_bHasDeadChar;
 	UINT m_lastDeadChar_scancode;
 	UINT m_lastDeadChar_virtualKey;
 	BYTE m_lastDeadChar_kbrdState[256];
 #endif WIN32
 
-	// Browser
 	CUtlVector< SrcCefBrowser * > m_CefBrowsers;
 };
 
 #ifdef WIN32
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline HWND CCefSystem::GetMainWindow( void )
 {
 	return m_MainWindow;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline void CCefSystem::SetMainWindow( HWND hWnd )
 {
 	m_MainWindow = hWnd;
 }
 #endif // WIN32
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline int CCefSystem::GetKeyModifiers()
 {
 	return m_iKeyModifiers;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline void CCefSystem::SetFocus( bool focus )
 {
 	m_bHasKeyFocus = focus;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline CUtlVector< SrcCefBrowser * > &CCefSystem::GetBrowsers()
 {
 	return m_CefBrowsers;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
 inline bool CCefSystem::IsRunning()
 {
 	return m_bIsRunning;

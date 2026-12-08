@@ -9,6 +9,7 @@
 #include "hl2wars_in_main.h"
 #include "c_hl2wars_player.h"
 #include "wars_mapboundary.h"
+#include "possession_camera.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -136,6 +137,8 @@ void CHL2WarsInput::CAM_Think( void )
 	if( !pPlayer || pPlayer->GetControlledUnit() )
 	{
 		CInput::CAM_Think();
+		FixPossessionCameraDistance( GetPerUser().m_vecCameraOffset );
+		SilencePossessionViewModels();
 		return;
 	}
 	

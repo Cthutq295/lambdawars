@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef.h"
 #include "src_cef_browser.h"
 #include "src_cef_osrenderer.h"
@@ -145,6 +147,8 @@ public:
 protected:
 	// CefBrowserProcessHandler
 	virtual void OnContextInitialized();
+	virtual bool OnAlreadyRunningAppRelaunch( CefRefPtr<CefCommandLine> command_line,
+		const CefString& current_directory );
 
 private:
 	// CefApp methods.
@@ -183,6 +187,14 @@ void ClientApp::OnContextInitialized()
 	CefRegisterSchemeHandlerFactory( "local", "", new LocalSchemeHandlerFactory() );
 }
 
+bool ClientApp::OnAlreadyRunningAppRelaunch( CefRefPtr<CefCommandLine> command_line,
+	const CefString& current_directory )
+{
+	// Keep a single CEF singleton for this game instance; ignore relaunch forwards.
+	Warning( "CCefSystem: CEF already running for this root_cache_path (relaunch ignored)\n" );
+	return true;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
@@ -215,9 +227,9 @@ void ClientApp::OnBeforeCommandLineProcessing( const CefString& process_type, Ce
 //-----------------------------------------------------------------------------
 void ClientApp::OnRegisterCustomSchemes( CefRawPtr<CefSchemeRegistrar> registrar)
 {
-	registrar->AddCustomScheme( "avatar", true, false, false, false, false, false );
-	registrar->AddCustomScheme( "vtf", false /* Not a standard url */, false, false, false, false, false );
-	registrar->AddCustomScheme( "local", true, false, false, false, false, false );
+	registrar->AddCustomScheme( "avatar", CEF_SCHEME_OPTION_STANDARD );
+	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_NONE );
+	registrar->AddCustomScheme( "local", CEF_SCHEME_OPTION_STANDARD );
 }
 
 //-----------------------------------------------------------------------------
@@ -253,19 +265,54 @@ bool CCefSystem::Init()
 		Msg( "Chromium Embedded remote debugging is enabled. Visit http://localhost:%d for inspectable pages.\n", iRemoteDebuggingPort );
 	}
 
-	// Get path to subprocess browser
-	// Note: use relative path, because otherwise the path may be invalid.
-	// Working directory is changed to the game folder by CSrcPython.
-	char browser_subprocess_path[MAX_PATH];
-	V_strncpy( browser_subprocess_path, "bin/lambdawars_browser.exe", sizeof( browser_subprocess_path ) );
-	//filesystem->RelativePathToFullPath( "bin/lambdawars_browser.exe", "MOD", browser_subprocess_path, sizeof( browser_subprocess_path ) );
+	// CEF 120+ requires absolute cache paths. Resolve everything against the
+	// active game directory so subprocess launch does not depend on cwd.
+	const char *pGameDir = engine ? engine->GetGameDirectory() : nullptr;
+	if( !pGameDir || !pGameDir[0] )
+	{
+		Warning( "CCefSystem: engine game directory unavailable; CEF disabled\n" );
+		return true;
+	}
 
-	// The process sub process file should exist. Error out, because otherwise we can't display the main menu
-	/*if( filesystem->FileExists( browser_subprocess_path ) == false )
+	char browser_subprocess_path[MAX_PATH];
+	V_ComposeFileName( pGameDir, "bin\\lambdawars_browser.exe", browser_subprocess_path, sizeof( browser_subprocess_path ) );
+	if( GetFileAttributesA( browser_subprocess_path ) == INVALID_FILE_ATTRIBUTES )
 	{
 		Error( "Could not locate \"%s\". Please check your installation.\n", browser_subprocess_path );
 		return false;
-	}*/
+	}
+
+	char bin_dir[MAX_PATH];
+	V_ComposeFileName( pGameDir, "bin", bin_dir, sizeof( bin_dir ) );
+
+	char locales_dir[MAX_PATH];
+	V_ComposeFileName( bin_dir, "locales", locales_dir, sizeof( locales_dir ) );
+
+	char root_cache_path[MAX_PATH];
+	V_ComposeFileName( pGameDir, "cache\\cef_user_data", root_cache_path, sizeof( root_cache_path ) );
+
+	char cache_path[MAX_PATH];
+	V_ComposeFileName( root_cache_path, "default", cache_path, sizeof( cache_path ) );
+
+	char log_file_path[MAX_PATH];
+	V_ComposeFileName( pGameDir, "cef_debug.log", log_file_path, sizeof( log_file_path ) );
+
+#ifdef WIN32
+	// lambdawars_browser.exe links tier0 (via V_strncpy asserts). CEF spawns it from
+	// <game>/bin, so prepend the engine bin (where tier0.dll lives) to PATH for children.
+	char engine_bin[MAX_PATH];
+	V_ComposeFileName( pGameDir, "..\\bin", engine_bin, sizeof( engine_bin ) );
+	char engine_bin_abs[MAX_PATH];
+	if( _fullpath( engine_bin_abs, engine_bin, MAX_PATH ) )
+	{
+		char old_path[8192] = {};
+		GetEnvironmentVariableA( "PATH", old_path, sizeof( old_path ) );
+		char new_path[8192];
+		V_snprintf( new_path, sizeof( new_path ), "%s;%s", engine_bin_abs, old_path );
+		SetEnvironmentVariableA( "PATH", new_path );
+		Msg( "CCefSystem: prepended engine bin to PATH: %s\n", engine_bin_abs );
+	}
+#endif // WIN32
 
 #ifdef WIN32 
 	HWND inputWindow = (HWND)inputsystem->GetAttachedWindow();
@@ -274,43 +321,50 @@ bool CCefSystem::Init()
 	s_pChainedWndProc = reinterpret_cast<WNDPROC>( SetWindowLongPtr( GetMainWindow(), GWL_WNDPROC, reinterpret_cast<LONG_PTR>( CefWndProcHook ) ) );
 #endif // WIN32
 
-	// Enable High-DPI support on Windows 7 or newer.
-	CefEnableHighDPISupport();
-
 	// Arguments
-	HINSTANCE hinst = (HINSTANCE)GetModuleHandle(NULL);
+	HINSTANCE hinst = (HINSTANCE)GetModuleHandle(nullptr);
 	CefMainArgs main_args( hinst );
 	g_pClientApp = new ClientApp( bCefEnableGPU, bDisableBeginFrameScheduling );
 
 	// Settings
 	CefSettings settings;
-	settings.single_process = false;
 #ifdef USE_MULTITHREADED_MESSAGELOOP
 	settings.multi_threaded_message_loop = true;
 #else 
 	settings.multi_threaded_message_loop = false;
 #endif // USE_MULTITHREADED_MESSAGELOOP
-	settings.log_severity = developer.GetBool() ? LOGSEVERITY_VERBOSE : LOGSEVERITY_DEFAULT;
+	settings.log_severity = ( developer.GetBool() || bDebugCef ) ? LOGSEVERITY_VERBOSE : LOGSEVERITY_WARNING;
 	settings.command_line_args_disabled = true; // Specify args through OnBeforeCommandLineProcessing
 	settings.remote_debugging_port = iRemoteDebuggingPort;
 	settings.windowless_rendering_enabled = true;
 #if !CEF_ENABLE_SANDBOX
 	settings.no_sandbox = true;
 #endif
-	CefString(&settings.cache_path) = CefString( "cache" );
+	CefString( &settings.browser_subprocess_path ) = browser_subprocess_path;
+	CefString( &settings.root_cache_path ) = root_cache_path;
+	CefString( &settings.cache_path ) = cache_path;
+	CefString( &settings.resources_dir_path ) = bin_dir;
+	CefString( &settings.locales_dir_path ) = locales_dir;
+	CefString( &settings.log_file ) = log_file_path;
 
-	CefString(&settings.browser_subprocess_path) = CefString( browser_subprocess_path );
+	Msg( "CCefSystem: subprocess=%s\n", browser_subprocess_path );
+	Msg( "CCefSystem: root_cache=%s\n", root_cache_path );
 
 	// Initialize CEF.
-	void *sandbox_info = NULL;
+	void *sandbox_info = nullptr;
 #if CEF_ENABLE_SANDBOX
 	CefScopedSandboxInfo scoped_sandbox;
 	sandbox_info = scoped_sandbox.sandbox_info();
 #endif
 
-	CefInitialize( main_args, settings, g_pClientApp.get(), sandbox_info );
+	if( !CefInitialize( main_args, settings, g_pClientApp.get(), sandbox_info ) )
+	{
+		Warning( "CCefSystem: CefInitialize failed (exit code %d)\n", CefGetExitCode() );
+		g_pClientApp = nullptr;
+		return true;
+	}
 
-	DevMsg("Initialized CEF\n");
+	Msg( "Initialized CEF\n" );
 
 	m_bIsRunning = true;
 
@@ -357,7 +411,7 @@ void CCefSystem::Shutdown()
 #endif // USE_MULTITHREADED_MESSAGELOOP
 #endif // WIN32
 
-	g_pClientApp = NULL;
+	g_pClientApp = nullptr;
 
 	m_bIsRunning = false;
 }
@@ -443,7 +497,7 @@ SrcCefBrowser *CCefSystem::GetBrowser( int idx )
 {
 	if( m_CefBrowsers[idx]->IsValid() && m_CefBrowsers.IsValidIndex( idx ) )
 		return m_CefBrowsers[idx];
-	return NULL;
+	return nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -456,7 +510,7 @@ SrcCefBrowser *CCefSystem::FindBrowser( CefBrowser *pBrowser )
 		if( m_CefBrowsers[i]->IsValid() && m_CefBrowsers[i]->GetBrowser() == pBrowser )
 			return m_CefBrowsers[i];
 	}
-	return NULL;
+	return nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -469,7 +523,7 @@ SrcCefBrowser *CCefSystem::FindBrowserByName( const char *pName )
 		if( m_CefBrowsers[i]->IsValid() && V_strcmp( m_CefBrowsers[i]->GetName(), pName ) == 0 )
 			return m_CefBrowsers[i];
 	}
-	return NULL;
+	return nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -587,6 +641,33 @@ static int getKeyModifiers( WPARAM wparam, LPARAM lparam )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+static void SendKeyEventToBrowsers( CUtlVector< SrcCefBrowser * > &browsers, const CefKeyEvent &keyevent )
+{
+	for( int i = 0; i < browsers.Count(); i++ )
+	{
+		SrcCefBrowser *pBrowser = browsers[i];
+		if( !pBrowser->IsValid() || !pBrowser->IsFullyVisible() || !pBrowser->IsGameInputEnabled() )
+			continue;
+
+		if( pBrowser->GetIgnoreTabKey() && keyevent.windows_key_code == VK_TAB )
+			continue;
+
+		// Only send key input if no vgui panel has key focus
+		// TODO: Deal with game bindings
+		vgui::VPANEL focus = vgui::input()->GetFocus();
+		vgui::Panel *pPanel = browsers[i]->GetPanel();
+		if( !pPanel || !pPanel->IsVisible() || (focus != 0 && focus != pPanel->GetVPanel()) )
+			continue;
+
+		CefRefPtr<CefBrowser> browser = browsers[i]->GetBrowser();
+
+		browser->GetHost()->SendKeyEvent( keyevent );
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
 void CCefSystem::ProcessKeyInput( UINT message, WPARAM wParam, LPARAM lParam )
 {
 	if( wParam ==  VK_ESCAPE )
@@ -658,7 +739,7 @@ void CCefSystem::ProcessKeyInput( UINT message, WPARAM wParam, LPARAM lParam )
 	m_iKeyModifiers = getKeyModifiers( wParam, lParam );
 	keyevent.modifiers = m_iKeyModifiers;
 
-	SendKeyEventToBrowsers( keyevent );
+	SendKeyEventToBrowsers( m_CefBrowsers, keyevent );
 }
 
 //-----------------------------------------------------------------------------
@@ -679,7 +760,7 @@ void CCefSystem::ProcessCompositionResult( wchar_t result )
 	m_iKeyModifiers = getKeyModifiers( result, 0 );
 	keyevent.modifiers = m_iKeyModifiers;
 
-	SendKeyEventToBrowsers( keyevent );
+	SendKeyEventToBrowsers( m_CefBrowsers, keyevent );
 }
 
 //-----------------------------------------------------------------------------
@@ -692,33 +773,6 @@ void CCefSystem::ProcessDeadChar( UINT message, WPARAM wParam, LPARAM lParam )
 	m_lastDeadChar_scancode = ( lParam >> 16 ) & 0xFF;
 	m_lastDeadChar_virtualKey = MapVirtualKeyEx( m_lastDeadChar_scancode, MAPVK_VSC_TO_VK, currentKb );
 	GetKeyboardState( m_lastDeadChar_kbrdState );
-}
-
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
-void CCefSystem::SendKeyEventToBrowsers( const CefKeyEvent &keyevent )
-{
-	for( int i = 0; i < m_CefBrowsers.Count(); i++ )
-	{
-		SrcCefBrowser *pBrowser = m_CefBrowsers[i];
-		if( !pBrowser->IsValid() || !pBrowser->IsFullyVisible() || !pBrowser->IsGameInputEnabled() )
-			continue;
-
-		if( pBrowser->GetIgnoreTabKey() && keyevent.windows_key_code == VK_TAB )
-			continue;
-
-		// Only send key input if no vgui panel has key focus
-		// TODO: Deal with game bindings
-		vgui::VPANEL focus = vgui::input()->GetFocus();
-		vgui::Panel *pPanel = m_CefBrowsers[i]->GetPanel();
-		if( !pPanel || !pPanel->IsVisible() || (focus != 0 && focus != pPanel->GetVPanel()) )
-			continue;
-
-		CefRefPtr<CefBrowser> browser = m_CefBrowsers[i]->GetBrowser();
-
-		browser->GetHost()->SendKeyEvent( keyevent );
-	}
 }
 
 //-----------------------------------------------------------------------------

@@ -10,6 +10,10 @@
 #pragma once
 #endif
 
+#ifndef USE_MULTITHREADED_MESSAGELOOP
+#define USE_MULTITHREADED_MESSAGELOOP
+#endif
+
 #include "include/cef_render_handler.h"
 #include "vgui/Cursor.h"
 
@@ -29,8 +33,7 @@ public:
 	// CefRenderHandler methods
 	virtual bool GetRootScreenRect(CefRefPtr<CefBrowser> browser,
 									CefRect& rect);
-	virtual bool GetViewRect(CefRefPtr<CefBrowser> browser,
-							CefRect& rect);
+	virtual void GetViewRect(CefRefPtr<CefBrowser> browser, CefRect& rect) override;
 	virtual bool GetScreenPoint(CefRefPtr<CefBrowser> browser,
 								int viewX,
 								int viewY,
@@ -46,9 +49,8 @@ public:
 						const void* buffer,
 						int width,
 						int height);
-	virtual void OnCursorChange(CefRefPtr<CefBrowser> browser,
-                              CefCursorHandle cursor,
-                              CursorType type,
+	void ApplyCursorChange(CefCursorHandle cursor,
+                              cef_cursor_type_t type,
                               const CefCursorInfo& custom_cursor_info);
 
 	virtual bool StartDragging(CefRefPtr<CefBrowser> browser,
@@ -60,7 +62,7 @@ public:
 								DragOperation operation);
 
 
-	virtual void OnScrollOffsetChanged(CefRefPtr<CefBrowser> browser);
+	virtual void OnScrollOffsetChanged(CefRefPtr<CefBrowser> browser, double x, double y) override;
 
 	virtual void SetCursor( vgui::CursorCode cursor );
 	vgui::CursorCode GetCursor();
