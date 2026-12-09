@@ -26,6 +26,48 @@
 extern ConVar cl_particleeffect_aabb_buffer;
 extern ConVar cl_particles_show_bbox;
 
+// Unit-owned systems only. Map effects (no owner, or an owner that is not a
+// unit) are never stopped to make room.
+static ConVar cl_unit_particle_max( "cl_unit_particle_max", "768", FCVAR_ARCHIVE,
+	"Max particle systems owned by units. At the cap, the oldest unit systems are stopped before a new one is created. 0 disables the cap." );
+
+static CUtlVector<CNewParticleEffect*> g_UnitParticleEffects;
+static bool g_bCullingUnitParticles = false;
+
+static void UnitParticle_Unregister( CNewParticleEffect *pEffect )
+{
+	if ( !pEffect )
+		return;
+	g_UnitParticleEffects.FindAndRemove( pEffect );
+}
+
+static void UnitParticle_MakeRoom()
+{
+	int nMax = cl_unit_particle_max.GetInt();
+	if ( nMax <= 0 || g_bCullingUnitParticles )
+		return;
+
+	g_bCullingUnitParticles = true;
+	while ( g_UnitParticleEffects.Count() >= nMax )
+	{
+		CNewParticleEffect *pOld = g_UnitParticleEffects[0];
+		g_UnitParticleEffects.Remove( 0 );
+		if ( !pOld )
+			continue;
+		pOld->StopEmission( false, true, false, false );
+		pOld->SetRemoveFlag();
+	}
+	g_bCullingUnitParticles = false;
+}
+
+static void UnitParticle_Register( CNewParticleEffect *pEffect )
+{
+	if ( !pEffect || !pEffect->GetOwner() || !pEffect->GetOwner()->IsUnit() )
+		return;
+	UnitParticle_MakeRoom();
+	g_UnitParticleEffects.AddToTail( pEffect );
+}
+
 
 //-----------------------------------------------------------------------------
 // Constructor, destructor
@@ -208,10 +250,14 @@ void CNewParticleEffect::Construct()
 	SetRenderable( this );
 
 	RecordCreation();
+
+	UnitParticle_Register( this );
 }
 
 CNewParticleEffect::~CNewParticleEffect(void)
 {
+	UnitParticle_Unregister( this );
+
 	if ( m_bRecord && m_nToolParticleEffectId != TOOLPARTICLESYSTEMID_INVALID && clienttools->IsInRecordingMode() )
 	{
 		static ParticleSystemDestroyedState_t state;
