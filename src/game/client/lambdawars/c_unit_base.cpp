@@ -374,12 +374,92 @@ ConVar cl_unit_anim_hz_count_full( "cl_unit_anim_hz_count_full", "40", FCVAR_ARC
 ConVar cl_unit_anim_hz_count_min( "cl_unit_anim_hz_count_min", "200", FCVAR_ARCHIVE,
 	"At or above this many animating units, use cl_unit_anim_hz_min." );
 ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "512", FCVAR_ARCHIVE,
-	"Units closer than this (or selected) always animate at full frame rate." );
+	"While the animating crowd is at or below cl_unit_anim_hz_count_full, units closer than this (or selected) animate at full frame rate." );
+ConVar cl_unit_crowd_priority( "cl_unit_crowd_priority", "24", FCVAR_ARCHIVE,
+	"Above cl_unit_anim_hz_count_full animating units, only this many keep full anim and bone rate. Closest units win; selected units are preferred. 0 = nobody stays at full rate." );
 
 // Per-frame crowd size used by anim + bone-setup adaptive rates.
 static int s_nUnitCrowdFrame = -1;
 static int s_nUnitsAnimatingThisFrame = 0;
 static int s_nUnitsAnimatingLastFrame = 0;
+
+// Full-rate slots for a large crowd. Offers accumulate during this frame and
+// are published at the start of the next one, so bone setup (which can run
+// before or after the anim update) sees a stable set.
+static const int kUnitCrowdPriorityCap = 32;
+static int s_nPriorityFrame = -1;
+static int s_nPriorityCount = 0;
+static int s_PriorityEnts[kUnitCrowdPriorityCap];
+static float s_PriorityRank[kUnitCrowdPriorityCap];
+static int s_nPriorityLastCount = 0;
+static int s_PriorityLastEnts[kUnitCrowdPriorityCap];
+
+static void UnitCrowd_PublishPriority()
+{
+	if ( s_nPriorityFrame == gpGlobals->framecount )
+		return;
+
+	s_nPriorityLastCount = s_nPriorityCount;
+	for ( int i = 0; i < s_nPriorityCount; i++ )
+		s_PriorityLastEnts[i] = s_PriorityEnts[i];
+
+	s_nPriorityCount = 0;
+	s_nPriorityFrame = gpGlobals->framecount;
+}
+
+void UnitCrowd_OfferPriority( int entindex, float rank )
+{
+	UnitCrowd_PublishPriority();
+
+	int nCap = cl_unit_crowd_priority.GetInt();
+	if ( nCap <= 0 )
+		return;
+	if ( nCap > kUnitCrowdPriorityCap )
+		nCap = kUnitCrowdPriorityCap;
+
+	for ( int i = 0; i < s_nPriorityCount; i++ )
+	{
+		if ( s_PriorityEnts[i] == entindex )
+		{
+			if ( rank < s_PriorityRank[i] )
+				s_PriorityRank[i] = rank;
+			return;
+		}
+	}
+
+	if ( s_nPriorityCount < nCap )
+	{
+		s_PriorityEnts[s_nPriorityCount] = entindex;
+		s_PriorityRank[s_nPriorityCount] = rank;
+		s_nPriorityCount++;
+		return;
+	}
+
+	int iWorst = 0;
+	for ( int i = 1; i < s_nPriorityCount; i++ )
+	{
+		if ( s_PriorityRank[i] > s_PriorityRank[iWorst] )
+			iWorst = i;
+	}
+	if ( rank < s_PriorityRank[iWorst] )
+	{
+		s_PriorityEnts[iWorst] = entindex;
+		s_PriorityRank[iWorst] = rank;
+	}
+}
+
+bool UnitCrowd_IsPriorityUnit( int entindex )
+{
+	if ( cl_unit_crowd_priority.GetInt() <= 0 )
+		return false;
+
+	for ( int i = 0; i < s_nPriorityLastCount; i++ )
+	{
+		if ( s_PriorityLastEnts[i] == entindex )
+			return true;
+	}
+	return false;
+}
 
 static void UnitCrowd_NoteAnimatingUnit()
 {
@@ -436,7 +516,20 @@ void CUnitBase::UpdateClientSideAnimation()
 		const bool bSelected = ( m_SelectedByPlayers.Count() > 0 );
 		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
 		const float flFullDist = cl_unit_anim_full_dist.GetFloat();
-		const bool bFullRate = bSelected || ( flDistSqr < flFullDist * flFullDist );
+		// Selected units outrank everyone else. Among one group, closer wins.
+		// A packed army used to give every unit inside flFullDist a full-rate
+		// skeleton. That is the standing-still cliff: running away left the
+		// sphere and the rate dropped. Above the crowd threshold only the
+		// priority slots stay at full rate, same as units that have run off.
+		float flRank = flDistSqr;
+		if ( bSelected )
+			flRank -= 1.0e12f;
+		UnitCrowd_OfferPriority( entindex(), flRank );
+
+		const bool bCrowdFull = ( s_nUnitsAnimatingLastFrame <= cl_unit_anim_hz_count_full.GetInt() );
+		const bool bFullRate = bCrowdFull
+			? ( bSelected || ( flDistSqr < flFullDist * flFullDist ) )
+			: UnitCrowd_IsPriorityUnit( entindex() );
 
 		float flStep = gpGlobals->frametime;
 		bool bAdvance = true;

@@ -2622,6 +2622,8 @@ ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", F
 	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
 
 extern float UnitCrowd_GetAdaptiveHz( float flBaseHz, float flMinHz, float flCountFull, float flCountMin );
+extern int UnitCrowd_GetAnimatingCount();
+extern bool UnitCrowd_IsPriorityUnit( int entindex );
 extern ConVar cl_unit_anim_hz_count_full;
 extern ConVar cl_unit_anim_hz_count_min;
 #endif // HL2WARS_DLL
@@ -2829,9 +2831,20 @@ bool C_BaseAnimating::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, 
 		if ( boneMask == -1 )
 			boneMask = m_iPrevBoneMask;
 
-		const float flFullDist = cl_unit_bonesetup_full_dist.GetFloat();
-		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
-		const bool bFullRate = ( flDistSqr < flFullDist * flFullDist );
+		// Small crowds keep distance culling. A zoomed-in army used to rebuild
+		// every nearby skeleton every frame; above the crowd threshold only the
+		// closest units (selected first) stay at full rate.
+		bool bFullRate;
+		if ( UnitCrowd_GetAnimatingCount() <= cl_unit_anim_hz_count_full.GetInt() )
+		{
+			const float flFullDist = cl_unit_bonesetup_full_dist.GetFloat();
+			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+			bFullRate = ( flDistSqr < flFullDist * flFullDist );
+		}
+		else
+		{
+			bFullRate = UnitCrowd_IsPriorityUnit( entindex() );
+		}
 		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
 			cl_unit_bonesetup_hz.GetFloat(),
 			cl_unit_bonesetup_hz_min.GetFloat(),
