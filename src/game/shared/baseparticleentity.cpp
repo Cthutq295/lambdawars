@@ -55,6 +55,11 @@ int CBaseParticleEntity::UpdateTransmitState( void )
 	if ( IsEffectActive( EF_NODRAW ) )
 		return SetTransmitState( FL_EDICT_DONTSEND );
 
+#ifdef HL2WARS_DLL
+	if ( (GetFOWFlags() & FOWFLAG_NOTRANSMIT) != 0 )
+		return SetTransmitState( FL_EDICT_FULLCHECK );
+#endif
+
 	if ( IsEFlagSet( EFL_IN_SKYBOX ) )
 		return SetTransmitState( FL_EDICT_ALWAYS );
 

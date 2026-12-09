@@ -248,34 +248,34 @@ void CRecipientFilter::RemovePlayersFromBitMask( CPlayerBitVec& playerbits )
 
 void CRecipientFilter::AddRecipientsByPVS( const Vector& origin )
 {
+#ifdef HL2WARS_DLL
+	// Due the open maps, players pretty much view all leafs all the time, 
+	// so the orignal check does not make much sense.
+	// Since players look down all the time, better to cull off based on 
+	// the camera angles (but may be too aggresive in some cases).
+	int i;
+	for ( i = 1; i <= gpGlobals->maxClients; i++ )
+	{
+		CHL2WarsPlayer *player = ToHL2WarsPlayer( UTIL_PlayerByIndex( i ) );
+		if ( !player ||
+			 FogOfWarMgr()->PointInFOWByPlayerIndex( origin, i ) ||
+			 !UTIL_Wars_InPlayerView( player, origin ) )
+			continue;
+
+		AddRecipient( player );
+	}
+#else
 	if ( gpGlobals->maxClients == 1 )
 	{
 		AddAllPlayers();
 	}
 	else
 	{
-#ifdef HL2WARS_DLL
-		// Due the open maps, players pretty much view all leafs all the time, 
-		// so the orignal check does not make much sense.
-		// Since players look down all the time, better to cull off based on 
-		// the camera angles (but may be too aggresive in some cases).
-		int i;
-		for ( i = 1; i <= gpGlobals->maxClients; i++ )
-		{
-			CHL2WarsPlayer *player = ToHL2WarsPlayer( UTIL_PlayerByIndex( i ) );
-			if ( !player ||
-				 FogOfWarMgr()->PointInFOWByPlayerIndex( origin, i ) ||
-				 !UTIL_Wars_InPlayerView( player, origin ) )
-				continue;
-
-			AddRecipient( player );
-		}
-#else
 		CPlayerBitVec playerbits;
 		engine->Message_DetermineMulticastRecipients( false, origin, playerbits );
 		AddPlayersFromBitMask( playerbits );
-#endif // HL2WARS_DLL
 	}
+#endif // HL2WARS_DLL
 }
 
 void CRecipientFilter::RemoveRecipientsByPVS( const Vector& origin )
@@ -308,8 +308,8 @@ void CRecipientFilter::AddRecipientsByPAS( const Vector& origin )
 	}
 
 #ifdef HL2WARS_DLL
-	// Filter when in the fog of war
-	for( int i = 0; i < GetRecipientCount(); i++ )
+	// Filter when in the fog of war (iterate backwards because removal shifts indices)
+	for( int i = GetRecipientCount() - 1; i >= 0; i-- )
 	{
 		int iIdx = GetRecipientIndex( i );
 		if( FogOfWarMgr()->PointInFOWByPlayerIndex( origin, iIdx ) )
