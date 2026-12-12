@@ -6914,11 +6914,17 @@ Vector &CBaseEntity::GetTeamColor( bool bDirect )
 { 
 	// Check if relation-based team color settings changed
 	bool bUseRelationBasedTeamColor = cl_teamcolor_relationbased.GetBool();
-	if( m_nTeamColorVersion != s_nTeamColorVersion || bUseRelationBasedTeamColor != m_bUseRelationBasedTeamColor )
+	C_BasePlayer *pPlayer = bUseRelationBasedTeamColor ? C_BasePlayer::GetLocalPlayer() : NULL;
+	int nLocalOwner = pPlayer ? pPlayer->GetOwnerNumber() : -1;
+	bool bFirstInit = ( m_nTeamColorVersion == 0 );
+	if( m_nTeamColorVersion != s_nTeamColorVersion
+		|| bUseRelationBasedTeamColor != m_bUseRelationBasedTeamColor
+		|| ( bUseRelationBasedTeamColor && nLocalOwner != m_nLastLocalOwnerNumber ) )
 	{
 		m_bCheckTeamColor = true;
 		m_bUseRelationBasedTeamColor = bUseRelationBasedTeamColor;
 		m_nTeamColorVersion = s_nTeamColorVersion;
+		m_nLastLocalOwnerNumber = nLocalOwner;
 	}
 
 	// Detect if we changed color
@@ -6926,7 +6932,6 @@ Vector &CBaseEntity::GetTeamColor( bool bDirect )
 	{
 		if( bUseRelationBasedTeamColor )
 		{
-			C_BasePlayer *pPlayer = C_BasePlayer::GetLocalPlayer();
 			if( !pPlayer )
 				return m_vTeamColor;
 
@@ -6955,6 +6960,11 @@ Vector &CBaseEntity::GetTeamColor( bool bDirect )
 		else
 		{
 			m_vTargetTeamColor = m_vTeamColor;
+		}
+
+		if( bFirstInit )
+		{
+			m_vCurTeamColor = m_vTargetTeamColor;
 		}
 
 		m_bCheckTeamColor = false;
