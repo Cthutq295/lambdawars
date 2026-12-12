@@ -6849,7 +6849,32 @@ void CBaseEntity::SetTeamColor( Vector &vTeamColor )
 // Purpose: 
 //-----------------------------------------------------------------------------
 extern Disposition_t GetPlayerRelationShip(int p1, int p2);
-ConVar cl_teamcolor_relationbased( "cl_teamcolor_relationbased", "0" );
+
+static void TeamColorRelationBasedCallback( IConVar *var, const char *pOldValue, float flOldValue )
+{
+#ifdef ENABLE_PYTHON
+	if ( !engine || !engine->IsInGame() )
+		return;
+
+	if ( SrcPySystem() && SrcPySystem()->IsPythonRunning() )
+	{
+		try
+		{
+			boost::python::object fn = SrcPySystem()->Get( "RefreshAllUnitTeamColors", "core.units.info" );
+			if ( !fn.is_none() )
+			{
+				fn();
+			}
+		}
+		catch ( boost::python::error_already_set & )
+		{
+			PyErr_Print();
+		}
+	}
+#endif // ENABLE_PYTHON
+}
+
+ConVar cl_teamcolor_relationbased( "cl_teamcolor_relationbased", "0", 0, "Use relation-based team colors", TeamColorRelationBasedCallback );
 ConVar cl_teamcolor_converge_speed( "cl_teamcolor_converge_speed", "1.75" );
 
 Vector &CBaseEntity::GetTeamColor( bool bDirect ) 
