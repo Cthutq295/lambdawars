@@ -6850,8 +6850,44 @@ void CBaseEntity::SetTeamColor( Vector &vTeamColor )
 //-----------------------------------------------------------------------------
 extern Disposition_t GetPlayerRelationShip(int p1, int p2);
 
-static void TeamColorRelationBasedCallback( IConVar *var, const char *pOldValue, float flOldValue )
+static Vector s_vSelfTeamColor( 0.0f, 1.0f, 0.0f );
+static Vector s_vAllyTeamColor( 1.0f, 1.0f, 0.0f );
+static Vector s_vEnemyTeamColor( 1.0f, 0.0f, 0.0f );
+static int s_nTeamColorVersion = 1;
+
+static Vector ParseTeamColorString( const char *pszColor, const Vector &vDefault )
 {
+	if ( !pszColor || !pszColor[0] )
+		return vDefault;
+
+	int r = 0, g = 0, b = 0;
+	if ( sscanf( pszColor, "%d %d %d", &r, &g, &b ) != 3 )
+		return vDefault;
+
+	return Vector(
+		clamp( r, 0, 255 ) / 255.0f,
+		clamp( g, 0, 255 ) / 255.0f,
+		clamp( b, 0, 255 ) / 255.0f );
+}
+
+static void TeamColorSettingsCallback( IConVar *var, const char *pOldValue, float flOldValue );
+
+ConVar cl_teamcolor_relationbased( "cl_teamcolor_relationbased", "0", FCVAR_ARCHIVE, "Use relation-based team colors", TeamColorSettingsCallback );
+ConVar cl_teamcolor_self( "cl_teamcolor_self", "0 255 0", FCVAR_ARCHIVE, "Custom RGB color for own units in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_ally( "cl_teamcolor_ally", "255 255 0", FCVAR_ARCHIVE, "Custom RGB color for allied units in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_enemy( "cl_teamcolor_enemy", "255 0 0", FCVAR_ARCHIVE, "Custom RGB color for enemy units in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_self_override( "cl_teamcolor_self_override", "1", FCVAR_ARCHIVE, "Override own unit color in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_ally_override( "cl_teamcolor_ally_override", "1", FCVAR_ARCHIVE, "Override allied unit color in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_enemy_override( "cl_teamcolor_enemy_override", "1", FCVAR_ARCHIVE, "Override enemy unit color in relation-based team color mode", TeamColorSettingsCallback );
+ConVar cl_teamcolor_converge_speed( "cl_teamcolor_converge_speed", "1.75" );
+
+static void TeamColorSettingsCallback( IConVar *var, const char *pOldValue, float flOldValue )
+{
+	s_vSelfTeamColor = ParseTeamColorString( cl_teamcolor_self.GetString(), Vector( 0.0f, 1.0f, 0.0f ) );
+	s_vAllyTeamColor = ParseTeamColorString( cl_teamcolor_ally.GetString(), Vector( 1.0f, 1.0f, 0.0f ) );
+	s_vEnemyTeamColor = ParseTeamColorString( cl_teamcolor_enemy.GetString(), Vector( 1.0f, 0.0f, 0.0f ) );
+	++s_nTeamColorVersion;
+
 #ifdef ENABLE_PYTHON
 	if ( !engine || !engine->IsInGame() )
 		return;
@@ -6874,17 +6910,15 @@ static void TeamColorRelationBasedCallback( IConVar *var, const char *pOldValue,
 #endif // ENABLE_PYTHON
 }
 
-ConVar cl_teamcolor_relationbased( "cl_teamcolor_relationbased", "0", 0, "Use relation-based team colors", TeamColorRelationBasedCallback );
-ConVar cl_teamcolor_converge_speed( "cl_teamcolor_converge_speed", "1.75" );
-
 Vector &CBaseEntity::GetTeamColor( bool bDirect ) 
 { 
-	// Check if relationbase setting changed
+	// Check if relation-based team color settings changed
 	bool bUseRelationBasedTeamColor = cl_teamcolor_relationbased.GetBool();
-	if( bUseRelationBasedTeamColor != m_bUseRelationBasedTeamColor )
+	if( m_nTeamColorVersion != s_nTeamColorVersion || bUseRelationBasedTeamColor != m_bUseRelationBasedTeamColor )
 	{
 		m_bCheckTeamColor = true;
 		m_bUseRelationBasedTeamColor = bUseRelationBasedTeamColor;
+		m_nTeamColorVersion = s_nTeamColorVersion;
 	}
 
 	// Detect if we changed color
@@ -6898,24 +6932,22 @@ Vector &CBaseEntity::GetTeamColor( bool bDirect )
 
 			if( pPlayer->GetOwnerNumber() == GetOwnerNumber() )
 			{
-				// Our own units are green
-				m_vTargetTeamColor = Vector(0, 1, 0);
+				m_vTargetTeamColor = cl_teamcolor_self_override.GetBool() ? s_vSelfTeamColor : m_vTeamColor;
 			}
 			else
 			{
-				// Enemies are red, allies yellow and neutral grey
 				Disposition_t d = GetPlayerRelationShip( pPlayer->GetOwnerNumber(), GetOwnerNumber() );
 				switch( d )
 				{
 				case D_HT:
-					m_vTargetTeamColor = Vector(1, 0, 0);
+					m_vTargetTeamColor = cl_teamcolor_enemy_override.GetBool() ? s_vEnemyTeamColor : m_vTeamColor;
 					break;
 				case D_LI:
-					m_vTargetTeamColor = Vector(1, 1, 0);
+					m_vTargetTeamColor = cl_teamcolor_ally_override.GetBool() ? s_vAllyTeamColor : m_vTeamColor;
 					break;
 				case D_NU:
 				default:
-					m_vTargetTeamColor = Vector(0.6, 0.6, 0.6);
+					m_vTargetTeamColor = Vector(0.6f, 0.6f, 0.6f);
 					break;
 				}
 			}

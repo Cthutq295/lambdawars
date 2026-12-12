@@ -1934,6 +1934,7 @@ private:
 	Vector m_vCurTeamColor; // Current used team color
 	Vector m_vTargetTeamColor; // Current target team color
 	bool m_bUseRelationBasedTeamColor;
+	int m_nTeamColorVersion;
 	bool m_bCheckTeamColor;
 	float m_fTeamColorLastUpdateFrame;
 
