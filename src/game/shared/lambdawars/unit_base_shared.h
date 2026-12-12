@@ -495,6 +495,7 @@ public:
 
 	// Animation
 	bool m_bUpdateClientAnimations;
+	float m_flClientAnimAccum; // accumulates frametime for reduced-rate anim steps
 #endif // CLIENT_DLL
 
 protected:

@@ -216,7 +216,9 @@ void CHL2WarsInput::GetBindings(const char *config, CUtlBuffer &bufout)
 void CHL2WarsInput::SwitchConfig(const char *pSaveCurConfigTo, 
 								   const char *pSwitchToConfig, const char *pSwitchToConfigDefault)
 {
-	if( pSaveCurConfigTo )
+	// config_fps.cfg is a generated copy. Do not write the live bind dump back over it,
+	// or a later switch keeps stale keys (slot1, phys_swap) instead of config_fps_default.cfg.
+	if( pSaveCurConfigTo && V_stricmp( pSaveCurConfigTo, "config_fps.cfg" ) != 0 )
 	{
 		engine->ExecuteClientCmd( "host_writeconfig\n" );
 		filesystem->AsyncFinishAllWrites(); // Ensure we have the right config, because host_writeconfig uses async write
@@ -228,19 +230,27 @@ void CHL2WarsInput::SwitchConfig(const char *pSaveCurConfigTo,
 
 	if( pSwitchToConfig )
 	{
-		if( !filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfig ) ) )
+		const char *pExecConfig = pSwitchToConfig;
+		bool bRefreshFromDefault = pSwitchToConfigDefault && !V_stricmp( pSwitchToConfig, "config_fps.cfg" );
+		bool bHaveConfig = filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfig ), "MOD" );
+		bool bHaveDefault = pSwitchToConfigDefault && filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfigDefault ), "MOD" );
+
+		if( bRefreshFromDefault || !bHaveConfig )
 		{
-			if( !pSwitchToConfigDefault || !filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfigDefault ) ) )
+			if( !bHaveDefault )
 			{
-				Warning( "SwitchConfig: No default config %s for config %s!\n", pSwitchToConfig, pSwitchToConfigDefault );
-				return;	
+				Warning( "SwitchConfig: No default config %s for config %s!\n", pSwitchToConfigDefault ? pSwitchToConfigDefault : "(null)", pSwitchToConfig );
+				return;
 			}
 
 			CUtlBuffer buf;
 			filesystem->ReadFile( VarArgs( "cfg/%s", pSwitchToConfigDefault ), "MOD", buf );
 			filesystem->WriteFile( VarArgs( "cfg/%s", pSwitchToConfig ), "MOD", buf );
+			filesystem->AsyncFinishAllWrites();
+			// Exec the default itself so the binds match that file even if the copy is still flushing.
+			pExecConfig = pSwitchToConfigDefault;
 		}
-		engine->ExecuteClientCmd( VarArgs( "exec %s\n", pSwitchToConfig ) );
+		engine->ExecuteClientCmd( VarArgs( "exec %s\n", pExecConfig ) );
 		engine->ExecuteClientCmd( "host_writeconfig\n" ); // Writes it into config.cfg
 		
 		// Reset movement buttons to ensure they are not in a stuck state

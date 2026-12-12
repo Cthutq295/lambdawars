@@ -2609,6 +2609,25 @@ ConVar cl_warn_thread_contested_bone_setup("cl_warn_thread_contested_bone_setup"
 ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 //ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", ( IsX360() ) ? "1" : "0", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 
+#ifdef HL2WARS_DLL
+// Large armies can exhaust MaterialSystem render data / crash in studiorender.
+// Prefer reduced bone-setup rate over skipping first setup (skipping ? T-pose).
+ConVar cl_unit_bonesetup_hz( "cl_unit_bonesetup_hz", "10", FCVAR_ARCHIVE,
+	"Base reduced SetupBones rate (Hz) for non-priority units that already have a bone cache. 0 = always full." );
+ConVar cl_unit_bonesetup_hz_min( "cl_unit_bonesetup_hz_min", "3", FCVAR_ARCHIVE,
+	"Floor SetupBones Hz when many units are animating. 0 = disable adaptive scale." );
+ConVar cl_unit_bonesetup_full_dist( "cl_unit_bonesetup_full_dist", "512", FCVAR_ARCHIVE,
+	"Units closer than this always get full-rate bone setup." );
+ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
+	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
+
+extern float UnitCrowd_GetAdaptiveHz( float flBaseHz, float flMinHz, float flCountFull, float flCountMin );
+extern int UnitCrowd_GetAnimatingCount();
+extern bool UnitCrowd_IsPriorityUnit( int entindex );
+extern ConVar cl_unit_anim_hz_count_full;
+extern ConVar cl_unit_anim_hz_count_min;
+#endif // HL2WARS_DLL
+
 //-----------------------------------------------------------------------------
 // Purpose: Do the default sequence blending rules as done in HL1
 //-----------------------------------------------------------------------------
@@ -2737,7 +2756,17 @@ void C_BaseAnimating::ThreadedBoneSetup()
 			nCount = g_PreviousBoneSetups.Count();
 
 			g_bInThreadedBoneSetup = true;
-			if ( cl_threaded_bone_setup.GetInt() == 1 )
+			bool bUseThreaded = ( cl_threaded_bone_setup.GetInt() == 1 );
+#ifdef HL2WARS_DLL
+			// Mass simultaneous unit animation has crashed in studiorender under
+			// parallel bone setup; fall back to serial above the safety threshold.
+			const int nForceSerial = cl_unit_bonesetup_force_serial.GetInt();
+			if ( nForceSerial > 0 && nCount > nForceSerial )
+			{
+				bUseThreaded = false;
+			}
+#endif // HL2WARS_DLL
+			if ( bUseThreaded )
 			{
 				CParallelProcessor<C_BaseAnimating *, CFuncJobItemProcessor<C_BaseAnimating *>, 2 > processor;
 				processor.m_ItemProcessor.Init( &SetupBonesOnBaseAnimating, &PreThreadedBoneSetup, &PostThreadedBoneSetup );
@@ -2793,6 +2822,54 @@ bool C_BaseAnimating::SetupBones( matrix3x4a_t *pBoneToWorldOut, int nMaxBones, 
 
 	if ( GetSequence() == -1 )
 		 return false;
+
+#ifdef HL2WARS_DLL
+	// Reduced-rate bone setup for distant units. Never skip if we have no valid
+	// bone cache yet — that was causing newly spawned crowd units to T-pose.
+	if ( IsUnit() && !g_bInThreadedBoneSetup )
+	{
+		if ( boneMask == -1 )
+			boneMask = m_iPrevBoneMask;
+
+		// Small crowds keep distance culling. A zoomed-in army used to rebuild
+		// every nearby skeleton every frame; above the crowd threshold only the
+		// closest units (selected first) stay at full rate.
+		bool bFullRate;
+		if ( UnitCrowd_GetAnimatingCount() <= cl_unit_anim_hz_count_full.GetInt() )
+		{
+			const float flFullDist = cl_unit_bonesetup_full_dist.GetFloat();
+			const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+			bFullRate = ( flDistSqr < flFullDist * flFullDist );
+		}
+		else
+		{
+			bFullRate = UnitCrowd_IsPriorityUnit( entindex() );
+		}
+		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
+			cl_unit_bonesetup_hz.GetFloat(),
+			cl_unit_bonesetup_hz_min.GetFloat(),
+			cl_unit_anim_hz_count_full.GetFloat(),
+			cl_unit_anim_hz_count_min.GetFloat() );
+		const bool bHasCache =
+			( m_CachedBoneData.Count() > 0 ) &&
+			( ( m_BoneAccessor.GetReadableBones() & boneMask ) == boneMask );
+
+		if ( !bFullRate && bHasCache && flReducedHz > 0.0f )
+		{
+			const float flInterval = 1.0f / flReducedHz;
+			// Stagger by entindex so armies don't all rebuild bones together.
+			const float flPhase = ( entindex() & 15 ) * ( flInterval / 16.0f );
+			if ( ( currentTime + flPhase - m_flLastBoneSetupTime ) < flInterval )
+			{
+				if ( pBoneToWorldOut && nMaxBones >= m_CachedBoneData.Count() )
+				{
+					memcpy( pBoneToWorldOut, m_CachedBoneData.Base(), sizeof( matrix3x4a_t ) * m_CachedBoneData.Count() );
+				}
+				return true;
+			}
+		}
+	}
+#endif // HL2WARS_DLL
 
 	if ( boneMask == -1 )
 	{
@@ -3606,7 +3683,11 @@ int C_BaseAnimating::InternalDrawModel( int flags, const RenderableInstance_t &i
 			}
 		}
 
-		DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		// A null bone array is what studiorender SSE-loads and AVs on under huge armies.
+		if ( pBoneToWorld )
+		{
+			DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		}
 	}
 
 	if ( bUsingStencil )

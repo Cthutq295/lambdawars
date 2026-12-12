@@ -25,6 +25,13 @@ ConVar glow_outline_effect_width( "glow_outline_width", "6.0f", GLOW_FCVAR_FLAGS
 ConVar glow_outline_effect_dim( "glow_outline_dim", "1.0f", GLOW_FCVAR_FLAGS, "" );
 ConVar glow_outline_effect_luminance( "glow_outline_luminance", "0.8f", GLOW_FCVAR_FLAGS, "" );
 
+// Cap studio glow draws to match unitglow's 40→icon budget. 0 = unlimited.
+#ifdef HL2WARS_DLL
+ConVar glow_outline_max_draw( "glow_outline_max_draw", "40", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+#else
+ConVar glow_outline_max_draw( "glow_outline_max_draw", "0", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+#endif
+
 CGlowObjectManager g_GlowObjectManager;
 
 void CGlowObjectManager::RenderGlowEffects( const CViewSetup *pSetup, int nSplitScreenSlot )
@@ -107,10 +114,16 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 	//==================//
 	// Draw the objects //
 	//==================//
+	const int nMaxDraw = glow_outline_max_draw.GetInt();
+	int nDrawn = 0;
 	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++ i )
 	{
 		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
 			continue;
+
+		if ( nMaxDraw > 0 && nDrawn >= nMaxDraw )
+			break;
+		++nDrawn;
 
 		render->SetBlend( m_GlowObjectDefinitions[i].m_flGlowAlpha );
 		Vector vGlowColor = m_GlowObjectDefinitions[i].m_vGlowColor * m_GlowObjectDefinitions[i].m_flGlowAlpha;
@@ -164,11 +177,15 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 	instance.m_nAlpha = 255;
 
 	int iNumGlowObjects = 0;
+	const int nMaxDraw = glow_outline_max_draw.GetInt();
 
 	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++ i )
 	{
 		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
 			continue;
+
+		if ( nMaxDraw > 0 && iNumGlowObjects >= nMaxDraw )
+			break;
 
 		// Full bloom rendered objects should not be stenciled out here
 		if ( m_GlowObjectDefinitions[i].m_bFullBloomRender )

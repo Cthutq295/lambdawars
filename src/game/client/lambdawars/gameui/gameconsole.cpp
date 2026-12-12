@@ -80,7 +80,13 @@ void CGameConsole::Activate()
 	if (!m_bInitialized)
 		return;
 
-	vgui::surface()->RestrictPaintToSinglePanel(NULL);
+	// Opening the console during map load must not clear LoadingDialog's paint
+	// restriction. RestrictPaintToSinglePanel(NULL) mid-load races VGUI and can
+	// crash when ~ is pressed while the loading dialog is active.
+	if ( !LoadingDialog() )
+	{
+		vgui::surface()->RestrictPaintToSinglePanel(NULL);
+	}
 	m_pConsole->Activate();
 #endif
 }

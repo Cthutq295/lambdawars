@@ -1391,9 +1391,14 @@ void CNetGraphPanel::DrawLineSegments()
 		int consume = MIN( 5000, c - start );
 
 		CMatRenderContextPtr pRenderContext( materials );
-		IMesh* m_pMesh = pRenderContext->GetDynamicMesh( true, NULL, NULL, m_WhiteMaterial );
+		IMesh* pMesh = pRenderContext->GetDynamicMesh( true, NULL, NULL, m_WhiteMaterial );
+		// Begin must describe this batch only. Passing the full segment count
+		// asks the dynamic mesh for every line at once; a tall net_graph (huge
+		// packets) overflows that mesh and faults in here.
+		if ( !pMesh )
+			return;
 		CMeshBuilder		meshBuilder;
-		meshBuilder.Begin( m_pMesh, MATERIAL_LINES, c );
+		meshBuilder.Begin( pMesh, MATERIAL_LINES, consume );
 
 		int i;
 		for ( i = start ; i < start + consume; i++ )
@@ -1413,7 +1418,7 @@ void CNetGraphPanel::DrawLineSegments()
 
 		meshBuilder.End();
 
-		m_pMesh->Draw();
+		pMesh->Draw();
 
 		start += consume;
 	}

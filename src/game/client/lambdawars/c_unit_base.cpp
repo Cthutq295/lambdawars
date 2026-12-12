@@ -20,6 +20,7 @@
 #include "hl2wars_util_shared.h"
 #include "iinput.h"
 #include "networkstringtable_clientdll.h"
+#include "view.h"
 
 #include "unit_baseanimstate.h"
 
@@ -362,6 +363,139 @@ bool CUnitBase::ShouldDraw( void )
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
 
+// Crowd animation: keep full Hz up close; step distant units at a lower anim rate
+// instead of skipping updates (skipping caused T-poses / stuttering).
+ConVar cl_unit_anim_hz( "cl_unit_anim_hz", "12", FCVAR_ARCHIVE,
+	"Base reduced client anim rate (Hz) for non-priority units. 0 = always full rate." );
+ConVar cl_unit_anim_hz_min( "cl_unit_anim_hz_min", "4", FCVAR_ARCHIVE,
+	"Floor anim Hz when many units are animating this frame. 0 = disable adaptive scale." );
+ConVar cl_unit_anim_hz_count_full( "cl_unit_anim_hz_count_full", "40", FCVAR_ARCHIVE,
+	"At or below this many animating units, use cl_unit_anim_hz." );
+ConVar cl_unit_anim_hz_count_min( "cl_unit_anim_hz_count_min", "200", FCVAR_ARCHIVE,
+	"At or above this many animating units, use cl_unit_anim_hz_min." );
+ConVar cl_unit_anim_full_dist( "cl_unit_anim_full_dist", "512", FCVAR_ARCHIVE,
+	"While the animating crowd is at or below cl_unit_anim_hz_count_full, units closer than this (or selected) animate at full frame rate." );
+ConVar cl_unit_crowd_priority( "cl_unit_crowd_priority", "24", FCVAR_ARCHIVE,
+	"Above cl_unit_anim_hz_count_full animating units, only this many keep full anim and bone rate. Closest units win; selected units are preferred. 0 = nobody stays at full rate." );
+
+// Per-frame crowd size used by anim + bone-setup adaptive rates.
+static int s_nUnitCrowdFrame = -1;
+static int s_nUnitsAnimatingThisFrame = 0;
+static int s_nUnitsAnimatingLastFrame = 0;
+
+// Full-rate slots for a large crowd. Offers accumulate during this frame and
+// are published at the start of the next one, so bone setup (which can run
+// before or after the anim update) sees a stable set.
+static const int kUnitCrowdPriorityCap = 32;
+static int s_nPriorityFrame = -1;
+static int s_nPriorityCount = 0;
+static int s_PriorityEnts[kUnitCrowdPriorityCap];
+static float s_PriorityRank[kUnitCrowdPriorityCap];
+static int s_nPriorityLastCount = 0;
+static int s_PriorityLastEnts[kUnitCrowdPriorityCap];
+
+static void UnitCrowd_PublishPriority()
+{
+	if ( s_nPriorityFrame == gpGlobals->framecount )
+		return;
+
+	s_nPriorityLastCount = s_nPriorityCount;
+	for ( int i = 0; i < s_nPriorityCount; i++ )
+		s_PriorityLastEnts[i] = s_PriorityEnts[i];
+
+	s_nPriorityCount = 0;
+	s_nPriorityFrame = gpGlobals->framecount;
+}
+
+void UnitCrowd_OfferPriority( int entindex, float rank )
+{
+	UnitCrowd_PublishPriority();
+
+	int nCap = cl_unit_crowd_priority.GetInt();
+	if ( nCap <= 0 )
+		return;
+	if ( nCap > kUnitCrowdPriorityCap )
+		nCap = kUnitCrowdPriorityCap;
+
+	for ( int i = 0; i < s_nPriorityCount; i++ )
+	{
+		if ( s_PriorityEnts[i] == entindex )
+		{
+			if ( rank < s_PriorityRank[i] )
+				s_PriorityRank[i] = rank;
+			return;
+		}
+	}
+
+	if ( s_nPriorityCount < nCap )
+	{
+		s_PriorityEnts[s_nPriorityCount] = entindex;
+		s_PriorityRank[s_nPriorityCount] = rank;
+		s_nPriorityCount++;
+		return;
+	}
+
+	int iWorst = 0;
+	for ( int i = 1; i < s_nPriorityCount; i++ )
+	{
+		if ( s_PriorityRank[i] > s_PriorityRank[iWorst] )
+			iWorst = i;
+	}
+	if ( rank < s_PriorityRank[iWorst] )
+	{
+		s_PriorityEnts[iWorst] = entindex;
+		s_PriorityRank[iWorst] = rank;
+	}
+}
+
+bool UnitCrowd_IsPriorityUnit( int entindex )
+{
+	if ( cl_unit_crowd_priority.GetInt() <= 0 )
+		return false;
+
+	for ( int i = 0; i < s_nPriorityLastCount; i++ )
+	{
+		if ( s_PriorityLastEnts[i] == entindex )
+			return true;
+	}
+	return false;
+}
+
+static void UnitCrowd_NoteAnimatingUnit()
+{
+	if ( s_nUnitCrowdFrame != gpGlobals->framecount )
+	{
+		s_nUnitsAnimatingLastFrame = s_nUnitsAnimatingThisFrame;
+		s_nUnitsAnimatingThisFrame = 0;
+		s_nUnitCrowdFrame = gpGlobals->framecount;
+	}
+	++s_nUnitsAnimatingThisFrame;
+}
+
+int UnitCrowd_GetAnimatingCount()
+{
+	return s_nUnitsAnimatingLastFrame;
+}
+
+float UnitCrowd_GetAdaptiveHz( float flBaseHz, float flMinHz, float flCountFull, float flCountMin )
+{
+	if ( flBaseHz <= 0.0f || flMinHz <= 0.0f || flMinHz >= flBaseHz )
+		return flBaseHz;
+
+	const float flCount = (float)s_nUnitsAnimatingLastFrame;
+	if ( flCount <= flCountFull )
+		return flBaseHz;
+
+	float flDenom = flCountMin - flCountFull;
+	if ( flDenom < 1.0f )
+		flDenom = 1.0f;
+
+	float t = ( flCount - flCountFull ) / flDenom;
+	if ( t < 0.0f ) t = 0.0f;
+	if ( t > 1.0f ) t = 1.0f;
+	return flBaseHz + t * ( flMinHz - flBaseHz );
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -369,6 +503,8 @@ void CUnitBase::UpdateClientSideAnimation()
 {
 	if( m_bUpdateClientAnimations )
 	{
+		UnitCrowd_NoteAnimatingUnit();
+
 		// Eye yaw is not networked. The possessing player writes it from their
 		// command on this client only. Everyone else uses the replicated body
 		// yaw, which the server already updates while the unit is controlled.
@@ -377,14 +513,80 @@ void CUnitBase::UpdateClientSideAnimation()
 			m_fEyeYaw = EyeAngles()[YAW];
 		}
 
-		if( GetSequence() != -1 )
-			FrameAdvance( gpGlobals->frametime );
+		const bool bSelected = ( m_SelectedByPlayers.Count() > 0 );
+		const float flDistSqr = ( GetAbsOrigin() - MainViewOrigin() ).LengthSqr();
+		const float flFullDist = cl_unit_anim_full_dist.GetFloat();
+		// Selected units outrank everyone else. Among one group, closer wins.
+		// A packed army used to give every unit inside flFullDist a full-rate
+		// skeleton. That is the standing-still cliff: running away left the
+		// sphere and the rate dropped. Above the crowd threshold only the
+		// priority slots stay at full rate, same as units that have run off.
+		float flRank = flDistSqr;
+		if ( bSelected )
+			flRank -= 1.0e12f;
+		UnitCrowd_OfferPriority( entindex(), flRank );
 
-		if( m_pAnimState )
+		const bool bCrowdFull = ( s_nUnitsAnimatingLastFrame <= cl_unit_anim_hz_count_full.GetInt() );
+		const bool bFullRate = bCrowdFull
+			? ( bSelected || ( flDistSqr < flFullDist * flFullDist ) )
+			: UnitCrowd_IsPriorityUnit( entindex() );
+
+		float flStep = gpGlobals->frametime;
+		bool bAdvance = true;
+		// Spawn pose: the first update always runs so the idle sequence is
+		// applied immediately. A delayed first step is the T-pose on spawn.
+		const bool bNeedInitialPose = ( m_flClientAnimAccum < 0.0f );
+
+		const float flReducedHz = UnitCrowd_GetAdaptiveHz(
+			cl_unit_anim_hz.GetFloat(),
+			cl_unit_anim_hz_min.GetFloat(),
+			cl_unit_anim_hz_count_full.GetFloat(),
+			cl_unit_anim_hz_count_min.GetFloat() );
+		if ( !bNeedInitialPose && !bFullRate && flReducedHz > 0.0f )
 		{
-			m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, gpGlobals->frametime );
+			// Accumulate real time and step the pose at a lower rate. Pose still
+			// advances by the full accumulated dt, so motion stays correct — just
+			// less smooth, which is what we want under huge armies.
+			m_flClientAnimAccum += gpGlobals->frametime;
+			const float flInterval = 1.0f / flReducedHz;
+			// Stagger units so they don't all step on the same frame.
+			const float flPhase = ( entindex() & 15 ) * ( flInterval / 16.0f );
+			if ( m_flClientAnimAccum + flPhase < flInterval )
+			{
+				bAdvance = false;
+			}
+			else
+			{
+				flStep = m_flClientAnimAccum;
+				m_flClientAnimAccum = 0.0f;
+			}
+		}
+		else if ( !bNeedInitialPose )
+		{
+			m_flClientAnimAccum = 0.0f;
+		}
 
-			m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
+		if ( bAdvance )
+		{
+			if( GetSequence() != -1 )
+				FrameAdvance( flStep );
+
+			if( m_pAnimState )
+			{
+				m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, flStep );
+
+				m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
+			}
+
+			// Only the real anim-state step counts. Until that exists, keep
+			// forcing a full update so a late-created state cannot stay T-posed.
+			if ( bNeedInitialPose && m_pAnimState )
+			{
+				m_flClientAnimAccum = 0.0f;
+				// A render may already have cached the reference pose. Drop it
+				// so the next bone setup uses the sequence we just selected.
+				InvalidateBoneCache();
+			}
 		}
 	}
 
