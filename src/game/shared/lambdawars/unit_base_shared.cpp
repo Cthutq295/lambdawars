@@ -141,11 +141,21 @@ void MapUnits( boost::python::object method )
 //-----------------------------------------------------------------------------
 Disposition_t g_playerrelationships[MAX_PLAYERS][MAX_PLAYERS];
 
+#ifdef CLIENT_DLL
+extern void InvalidateAllEntityTeamColors();
+#endif
+
 void SetPlayerRelationShip(int p1, int p2, Disposition_t rel)
 {
 	if( p1 < 0 || p1 >= MAX_PLAYERS || p2 < 0 || p2 >= MAX_PLAYERS )
 		return;
-	g_playerrelationships[p1][p2] = rel;
+	if( g_playerrelationships[p1][p2] != rel )
+	{
+		g_playerrelationships[p1][p2] = rel;
+#ifdef CLIENT_DLL
+		InvalidateAllEntityTeamColors();
+#endif
+	}
 }
 
 Disposition_t GetPlayerRelationShip(int p1, int p2)

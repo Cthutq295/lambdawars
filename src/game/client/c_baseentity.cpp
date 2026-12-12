@@ -6855,6 +6855,11 @@ static Vector s_vAllyTeamColor( 1.0f, 1.0f, 0.0f );
 static Vector s_vEnemyTeamColor( 1.0f, 0.0f, 0.0f );
 static int s_nTeamColorVersion = 1;
 
+void InvalidateAllEntityTeamColors()
+{
+	++s_nTeamColorVersion;
+}
+
 static Vector ParseTeamColorString( const char *pszColor, const Vector &vDefault )
 {
 	if ( !pszColor || !pszColor[0] )
