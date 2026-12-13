@@ -17,10 +17,11 @@
 
 #include "clientleafsystem.h"
 
-// Experimental: caches the mat render data and reuses when possible
-// Useful for deferred mode, where we end up rendering the same thing over and over again
-// Can also prevent a crash with "out of render data memory"
-//#define USE_RENDERDATA_CACHE
+// Do not cache mat render data across the frame. Held locks make the material
+// thread warn "Trying to clear render data with render data still locked" and
+// spike Mat ThreadedEndframe. The whole queued draw (instances, flexes, lighting,
+// poses) lives on a double-buffered stack so the material thread can read it
+// after DrawModelArray returns.
 
 //-----------------------------------------------------------------------------
 // Forward declarations

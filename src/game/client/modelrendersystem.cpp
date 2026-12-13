@@ -166,7 +166,13 @@ private:
 	static bool DependencySortLessFunc( const ModelListByType_t &left, const ModelListByType_t &right );
 	static bool StencilSortLessFunc( const ModelListByType_t &left, const ModelListByType_t &right );
 
-	CMemoryStack m_BoneToWorld;
+	// Two stacks: this frame's bones stay intact while the material thread skins
+	// them, and the next frame allocates from the other stack.
+	CMemoryStack m_BoneStacks[2];
+	int m_nBoneStackParity;
+	int m_nBoneStackFrame;
+	void *AllocBoneMemory( int nBytes );
+	void *AllocFrameData( int nBytes );
 	CTextureReference m_DefaultCubemap;
 	CMaterialReference m_DebugMaterial;
 	CMaterialReference m_ShadowBuild;
@@ -204,12 +210,50 @@ extern IModelRenderSystem *g_pModelRenderSystem = &s_ModelRenderSystem;
 CModelRenderSystem::CModelRenderSystem()
 {
 	m_bHasInstanceData = false;
-	m_BoneToWorld.Init( 1 * 1024 * 1024, 32 * 1024, 0, 32 );
+	m_nBoneStackParity = 0;
+	m_nBoneStackFrame = -1;
+	// Bone-to-world and pose-to-world live here so they do not eat the
+	// MaterialSystem render-data pool ("Out of memory in render data!").
+	// Each buffer holds one frame of opaque + shadow + translucent poses.
+	// Past this, extra units are skipped instead of crashing studiorender.
+	for ( int i = 0; i < 2; ++i )
+	{
+		m_BoneStacks[i].Init( 12 * 1024 * 1024, 64 * 1024, 0, 32 );
+	}
 }
 
 CModelRenderSystem::~CModelRenderSystem()
 {
-	m_BoneToWorld.Term();
+	for ( int i = 0; i < 2; ++i )
+	{
+		m_BoneStacks[i].Term();
+	}
+}
+
+void *CModelRenderSystem::AllocBoneMemory( int nBytes )
+{
+	// DrawModelArray only queues the draw. Freeing the pose buffer before the
+	// material thread skins it is what crashed studiorender around 300 units
+	// (garbage bone index, not a null pointer). Keep this frame's buffer until
+	// the following frame has started and the queue has moved on.
+	const int nFrame = ( gpGlobals != NULL ) ? gpGlobals->framecount : 0;
+	if ( nFrame != m_nBoneStackFrame )
+	{
+		m_nBoneStackFrame = nFrame;
+		m_nBoneStackParity ^= 1;
+		m_BoneStacks[m_nBoneStackParity].FreeAll( false );
+	}
+	return m_BoneStacks[m_nBoneStackParity].Alloc( nBytes );
+}
+
+void *CModelRenderSystem::AllocFrameData( int nBytes )
+{
+	if ( nBytes <= 0 )
+		return NULL;
+	void *pMem = AllocBoneMemory( nBytes );
+	if ( pMem )
+		memset( pMem, 0, nBytes );
+	return pMem;
 }
 
 
@@ -350,9 +394,10 @@ bool CModelRenderSystem::AddModelToLists( int &nModelTypeCount, ModelListByType_
 
 	if ( bWantsStencil && ( renderMode == MODEL_RENDER_MODE_NORMAL ) )
 	{
-		CMatRenderData< ShaderStencilState_t > rdStencil( m_pRenderContext, 1 );
-		memcpy( &rdStencil[0], &tempStencil, sizeof( tempStencil ) );
-		node.m_pStencilState = &rdStencil[0];
+		ShaderStencilState_t *pStencil = (ShaderStencilState_t*)AllocFrameData( sizeof( ShaderStencilState_t ) );
+		if ( pStencil )
+			memcpy( pStencil, &tempStencil, sizeof( tempStencil ) );
+		node.m_pStencilState = pStencil;
 	}
 	else
 	{
@@ -650,11 +695,14 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 
 		// Force setup of attachments if we're going to use an illumposition
 		const int nAttachmentMask = ( list.m_pStudioHdr->IllumPositionAttachmentIndex() > 0 ) ? BONE_USED_BY_ATTACHMENT : 0;
+		const int nDrawCount = list.m_nCount;
 		for ( int j = 0; j < list.m_nSetupBoneCount; ++j )
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
 			const int nBoneMask = BONE_USED_BY_VERTEX_AT_LOD( pModel->m_nLOD ) | nAttachmentMask;
-			pModel->m_pBoneToWorld = (matrix3x4a_t*)m_BoneToWorld.Alloc( nBoneCount * sizeof(matrix3x4a_t) );
+			pModel->m_pBoneToWorld = (matrix3x4a_t*)AllocBoneMemory( nBoneCount * sizeof(matrix3x4a_t) );
+			if ( !pModel->m_pBoneToWorld )
+				continue;
 			const bool bOk = pModel->m_Entry.m_pRenderable->SetupBones( pModel->m_pBoneToWorld, nBoneCount, nBoneMask, flCurTime );
 			if ( !bOk )
 			{
@@ -663,6 +711,21 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 					SetIdentityMatrix( pModel->m_pBoneToWorld[k] );
 				}
 			}
+		}
+
+		// Drop drawn instances with no bone matrices so studiorender never SSE-loads NULL.
+		if ( nDrawCount > 0 )
+		{
+			int nKept = 0;
+			for ( int j = 0; j < nDrawCount; ++j )
+			{
+				if ( !list.m_pRenderModels[j].m_pBoneToWorld )
+					continue;
+				if ( nKept != j )
+					list.m_pRenderModels[nKept] = list.m_pRenderModels[j];
+				++nKept;
+			}
+			list.m_nCount = nKept;
 		}
 
 		if ( list.m_nCount == 0 )
@@ -695,13 +758,32 @@ void CModelRenderSystem::SetupBones( int nModelTypeCount, ModelListByType_t *pMo
 		for ( int j = 0; j < list.m_nCount; ++j )
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
-			CMatRenderData< matrix3x4a_t > rdPoseToWorld( m_pRenderContext, nBoneCount );
-			pModel->m_pPoseToWorld = rdPoseToWorld.Base();
+			if ( !pModel->m_pBoneToWorld )
+			{
+				pModel->m_pPoseToWorld = NULL;
+				continue;
+			}
+			// Pose matrices used to be LockRenderData. Hundreds of on-screen units
+			// exhausted that pool and studiorender then read a null matrix.
+			pModel->m_pPoseToWorld = (matrix3x4a_t*)AllocBoneMemory( nBoneCount * sizeof(matrix3x4a_t) );
+			if ( !pModel->m_pPoseToWorld )
+				continue;
 			for ( int b = 0; b < nBoneCount; b++ )
 			{
 				ConcatTransforms_Aligned( pModel->m_pBoneToWorld[b], pPoseToBone[b], pModel->m_pPoseToWorld[b] );
 			}
 		}
+
+		int nKept = 0;
+		for ( int j = 0; j < list.m_nCount; ++j )
+		{
+			if ( !list.m_pRenderModels[j].m_pPoseToWorld )
+				continue;
+			if ( nKept != j )
+				list.m_pRenderModels[nKept] = list.m_pRenderModels[j];
+			++nKept;
+		}
+		list.m_nCount = nKept;
 	}
 }
 
@@ -723,15 +805,35 @@ void CModelRenderSystem::SetupFlexes( int nModelTypeCount, ModelListByType_t *pM
 		for ( int j = 0; j < list.m_nCount; ++j )
 		{
 			RenderModelInfo_t *pModel = &list.m_pRenderModels[j];
-			CMatRenderData< float > rdFlexWeights( m_pRenderContext );
-			CMatRenderData< float > rdDelayedFlexWeights( m_pRenderContext );
-			pModel->m_pFlexWeights = rdFlexWeights.Lock( nFlexCount );
+			// Flex weights used to be LockRenderData destroyed at the end of this
+			// iteration, so every later model reused the same buffer and the
+			// material thread flexed with a dangling pointer.
+			pModel->m_pFlexWeights = (float*)AllocFrameData( nFlexCount * sizeof(float) );
+			pModel->m_pDelayedFlexWeights = NULL;
+			if ( !pModel->m_pFlexWeights )
+				continue;
 			if ( bUsesDelayedWeights )
 			{
-				pModel->m_pDelayedFlexWeights = rdDelayedFlexWeights.Lock( nFlexCount );
+				pModel->m_pDelayedFlexWeights = (float*)AllocFrameData( nFlexCount * sizeof(float) );
+				if ( !pModel->m_pDelayedFlexWeights )
+				{
+					pModel->m_pFlexWeights = NULL;
+					continue;
+				}
 			}
 			pModel->m_Entry.m_pRenderable->SetupWeights( pModel->m_pBoneToWorld, nFlexCount, pModel->m_pFlexWeights, pModel->m_pDelayedFlexWeights );
 		}
+
+		int nKept = 0;
+		for ( int j = 0; j < list.m_nCount; ++j )
+		{
+			if ( !list.m_pRenderModels[j].m_pFlexWeights )
+				continue;
+			if ( nKept != j )
+				list.m_pRenderModels[nKept] = list.m_pRenderModels[j];
+			++nKept;
+		}
+		list.m_nCount = nKept;
 	}
 }
 
@@ -1016,13 +1118,10 @@ int CModelRenderSystem::SetupStaticPropLighting( LightingList_t &lightingList, D
 	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)stackalloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
 	ITexture **ppEnvCubemap = (ITexture**)stackalloc( nTotalModels * sizeof(ITexture*) );
 
-#ifdef USE_RENDERDATA_CACHE
-	CMatRenderData< MaterialLightingState_t > &rdLightingState = *GetCachedRenderData<MaterialLightingState_t>( m_CachedMaterialLightingStates, m_pRenderContext, 2 * nTotalModels );
-#else
-	CMatRenderData< MaterialLightingState_t > rdLightingState( m_pRenderContext, 2 * nTotalModels );
-#endif // USE_RENDERDATA_CACHE
-	MaterialLightingState_t *pLightingState = rdLightingState.Base();
-	MaterialLightingState_t *pDecalLightingState = &rdLightingState[ nTotalModels ];
+	MaterialLightingState_t *pLightingState = (MaterialLightingState_t*)AllocFrameData( 2 * nTotalModels * sizeof(MaterialLightingState_t) );
+	if ( !pLightingState )
+		return 0;
+	MaterialLightingState_t *pDecalLightingState = pLightingState + nTotalModels;
 	modelrender->ComputeStaticLightingState( nTotalModels, pLightingQuery, pLightingState, pDecalLightingState, ppColorMeshInfo, ppEnvCubemap, pColorMeshHandle );
 
 	// Hook up pointers
@@ -1048,13 +1147,9 @@ void CModelRenderSystem::SetupStandardLighting( LightingList_t &lightingList )
 	// Compute data necessary for lighting computations
 	int nOffset = 0;
 	LightingQuery_t *pLightingQuery = (LightingQuery_t*)stackalloc( nTotalModels * sizeof(LightingQuery_t) );
-#ifdef USE_RENDERDATA_CACHE
-	CMatRenderData< MaterialLightingState_t > &rdLightingState = *GetCachedRenderData<MaterialLightingState_t>( m_CachedMaterialLightingStates, m_pRenderContext, nTotalModels );
-#else
-	CMatRenderData<MaterialLightingState_t> rdLightingState( m_pRenderContext, nTotalModels );
-#endif // USE_RENDERDATA_CACHE
-	MaterialLightingState_t *pLightingState = rdLightingState.Base();
-	memset( pLightingState, 0, nTotalModels * sizeof(MaterialLightingState_t) );
+	MaterialLightingState_t *pLightingState = (MaterialLightingState_t*)AllocFrameData( nTotalModels * sizeof(MaterialLightingState_t) );
+	if ( !pLightingState )
+		return;
 	for ( int i = 0; i < nSetupCount; ++i )
 	{
 		ModelListByType_t &list = *( ppLists[i] );
@@ -1125,13 +1220,10 @@ int CModelRenderSystem::SetupPhysicsPropLighting( LightingList_t &lightingList, 
 	// Does all lighting computations for all models
 	ColorMeshInfo_t **ppColorMeshInfo = (ColorMeshInfo_t**)stackalloc( nTotalModels * sizeof(ColorMeshInfo_t*) );
 	ITexture **ppEnvCubemap = (ITexture**)stackalloc( nTotalModels * sizeof(ITexture*) );
-#ifdef USE_RENDERDATA_CACHE
-	CMatRenderData< MaterialLightingState_t > &rdLightingState = *GetCachedRenderData<MaterialLightingState_t>( m_CachedMaterialLightingStates, m_pRenderContext, 2 * nTotalModels );
-#else
-	CMatRenderData< MaterialLightingState_t > rdLightingState( m_pRenderContext, 2 * nTotalModels );
-#endif // USE_RENDERDATA_CACHE
-	MaterialLightingState_t *pLightingState = rdLightingState.Base();
-	MaterialLightingState_t *pDecalLightingState = &pLightingState[ nTotalModels ];
+	MaterialLightingState_t *pLightingState = (MaterialLightingState_t*)AllocFrameData( 2 * nTotalModels * sizeof(MaterialLightingState_t) );
+	if ( !pLightingState )
+		return 0;
+	MaterialLightingState_t *pDecalLightingState = pLightingState + nTotalModels;
 	modelrender->ComputeStaticLightingState( nTotalModels, pLightingQuery, pLightingState, pDecalLightingState, ppColorMeshInfo, ppEnvCubemap, pColorMeshHandle );
 
 	// Hook up pointers
@@ -1213,9 +1305,15 @@ void CModelRenderSystem::SetupFlashlightsAndDecals( StudioModelArrayInfo2_t *pIn
 		// Copy over the flashlight state
 		// FIXME: Should we do this over the entire list of all instances?
 		// There's going to be a fair amount of copying of flashlight_ts
-		CMatRenderData< FlashlightInstance_t > rdFlashlights( m_pRenderContext, pInfo->m_nFlashlightCount );
-		pInfo->m_pFlashlights = rdFlashlights.Base();
-		shadowmgr->GetFlashlightRenderInfo( pInfo->m_pFlashlights, pInfo->m_nFlashlightCount, pFlashlights );
+		pInfo->m_pFlashlights = (FlashlightInstance_t*)AllocFrameData( pInfo->m_nFlashlightCount * sizeof(FlashlightInstance_t) );
+		if ( !pInfo->m_pFlashlights )
+		{
+			pInfo->m_nFlashlightCount = 0;
+		}
+		else
+		{
+			shadowmgr->GetFlashlightRenderInfo( pInfo->m_pFlashlights, pInfo->m_nFlashlightCount, pFlashlights );
+		}
 	}
 	else
 	{
@@ -1273,25 +1371,33 @@ void CModelRenderSystem::RenderModels( StudioModelArrayInfo2_t *pInfo, int nMode
 		}
 
 		const int nFlags = STUDIORENDER_DRAW_OPAQUE_ONLY;
-#ifdef USE_RENDERDATA_CACHE
-		CMatRenderData< StudioArrayData_t > &rdArray = (*GetCachedRenderData<StudioArrayData_t>( m_CachedStudioArrayData, m_pRenderContext, nModelTypeCount ));
-#else
-		CMatRenderData< StudioArrayData_t > rdArray( m_pRenderContext, nModelTypeCount );
-#endif // USE_RENDERDATA_CACHE
+		// The material thread replays DrawModelArray after this function returns.
+		// Render-data unlocks at that point, so the array has to live on the frame stack.
+		StudioArrayData_t *pArray = (StudioArrayData_t*)AllocFrameData( nModelTypeCount * sizeof(StudioArrayData_t) );
+		if ( !pArray || !g_pStudioRender )
+		{
+			if ( bColorize && g_pStudioRender )
+				g_pStudioRender->ForcedMaterialOverride( NULL );
+			return;
+		}
 
 #ifdef _DEBUG
 		bool bFoundStencil = false;
 #endif
 
+		int nPacked = 0;
 		int nNonStencilModelTypeCount = 0;
 		for ( int i = 0; i < nModelTypeCount; ++i )
 		{
 			ModelListByType_t &list = pModelList[i];
-			rdArray[ i ].m_pStudioHdr = list.m_pStudioHdr;
-			rdArray[ i ].m_pHardwareData = list.m_pHardwareData;
-			rdArray[ i ].m_pInstanceData = list.m_pRenderModels;
-			rdArray[ i ].m_nCount = list.m_nCount;
+			if ( list.m_nCount <= 0 || !list.m_pStudioHdr || !list.m_pHardwareData || !list.m_pRenderModels )
+				continue;
+			pArray[ nPacked ].m_pStudioHdr = list.m_pStudioHdr;
+			pArray[ nPacked ].m_pHardwareData = list.m_pHardwareData;
+			pArray[ nPacked ].m_pInstanceData = list.m_pRenderModels;
+			pArray[ nPacked ].m_nCount = list.m_nCount;
 			nNonStencilModelTypeCount += list.m_bWantsStencil ? 0 : 1;
+			++nPacked;
 
 #ifdef _DEBUG
 			if ( list.m_bWantsStencil )
@@ -1304,10 +1410,10 @@ void CModelRenderSystem::RenderModels( StudioModelArrayInfo2_t *pInfo, int nMode
 			}
 #endif
 		}
-		if ( IsX360() && r_fastzreject.GetBool() && ( nNonStencilModelTypeCount != nModelTypeCount ) )
+		if ( nPacked > 0 && IsX360() && r_fastzreject.GetBool() && ( nNonStencilModelTypeCount != nPacked ) )
 		{
 			// Render all models without stencil
-			g_pStudioRender->DrawModelArray( *pInfo, nNonStencilModelTypeCount, rdArray.Base(), sizeof(RenderModelInfo_t), nFlags );
+			g_pStudioRender->DrawModelArray( *pInfo, nNonStencilModelTypeCount, pArray, sizeof(RenderModelInfo_t), nFlags );
 
 			#ifdef _X360
 				// end z prepass here
@@ -1316,13 +1422,13 @@ void CModelRenderSystem::RenderModels( StudioModelArrayInfo2_t *pInfo, int nMode
 			#endif
 
 			// Render all models with stencil
-			g_pStudioRender->DrawModelArray( *pInfo, nModelTypeCount - nNonStencilModelTypeCount, rdArray.Base() + nNonStencilModelTypeCount,
+			g_pStudioRender->DrawModelArray( *pInfo, nPacked - nNonStencilModelTypeCount, pArray + nNonStencilModelTypeCount,
 				sizeof(RenderModelInfo_t), nFlags );
 		}
-		else
+		else if ( nPacked > 0 )
 		{
 			// PC renders all models in one go regardless of stencil state
-			g_pStudioRender->DrawModelArray( *pInfo, nModelTypeCount, rdArray.Base(), sizeof(RenderModelInfo_t), nFlags );
+			g_pStudioRender->DrawModelArray( *pInfo, nPacked, pArray, sizeof(RenderModelInfo_t), nFlags );
 		}
 		g_pStudioRender->ForcedMaterialOverride( NULL );
 	}
@@ -1331,20 +1437,23 @@ void CModelRenderSystem::RenderModels( StudioModelArrayInfo2_t *pInfo, int nMode
 		// NOTE: Use this path because we can aggregate draw calls across mdls
 
 		const int nFlags = STUDIORENDER_SHADOWDEPTHTEXTURE | STUDIORENDER_DRAW_OPAQUE_ONLY;
-#ifdef USE_RENDERDATA_CACHE
-		CMatRenderData< StudioArrayData_t > &rdShadow = (*GetCachedRenderData<StudioArrayData_t>( m_CachedStudioArrayData, m_pRenderContext, nModelTypeCount ));
-#else
-		CMatRenderData< StudioArrayData_t > rdShadow( m_pRenderContext, nModelTypeCount );
-#endif // USE_RENDERDATA_CACHE
+		StudioArrayData_t *pShadow = (StudioArrayData_t*)AllocFrameData( nModelTypeCount * sizeof(StudioArrayData_t) );
+		if ( !pShadow || !g_pStudioRender )
+			return;
+		int nPacked = 0;
 		for ( int i = 0; i < nModelTypeCount; ++i )
 		{
 			ModelListByType_t &list = pModelList[i];
-			rdShadow[ i ].m_pStudioHdr = list.m_pStudioHdr;
-			rdShadow[ i ].m_pHardwareData = list.m_pHardwareData;
-			rdShadow[ i ].m_pInstanceData = list.m_pRenderModels;
-			rdShadow[ i ].m_nCount = list.m_nCount;
+			if ( list.m_nCount <= 0 || !list.m_pStudioHdr || !list.m_pHardwareData || !list.m_pRenderModels )
+				continue;
+			pShadow[ nPacked ].m_pStudioHdr = list.m_pStudioHdr;
+			pShadow[ nPacked ].m_pHardwareData = list.m_pHardwareData;
+			pShadow[ nPacked ].m_pInstanceData = list.m_pRenderModels;
+			pShadow[ nPacked ].m_nCount = list.m_nCount;
+			++nPacked;
 		}
-		g_pStudioRender->DrawModelShadowArray( nModelTypeCount, rdShadow.Base(), sizeof(RenderModelInfo_t), nFlags );
+		if ( nPacked > 0 )
+			g_pStudioRender->DrawModelShadowArray( nPacked, pShadow, sizeof(RenderModelInfo_t), nFlags );
 	}
 	else if ( renderMode == MODEL_RENDER_MODE_RTT_SHADOWS )
 	{
@@ -1373,8 +1482,10 @@ void CModelRenderSystem::RenderModels( StudioModelArrayInfo2_t *pInfo, int nMode
 void CModelRenderSystem::SetupTranslucentData( int nModelTypeCount, ModelListByType_t *pModelList, int nTotalModelCount, TranslucentInstanceRenderData_t *pRenderData )
 {
 	memset( pRenderData, 0, nTotalModelCount * sizeof( TranslucentInstanceRenderData_t ) );
-	CMatRenderData< StudioModelArrayInfo_t > arrayInfo( m_pRenderContext, nModelTypeCount );
-	CMatRenderData< StudioArrayInstanceData_t > instanceData( m_pRenderContext, nTotalModelCount );
+	StudioModelArrayInfo_t *arrayInfo = (StudioModelArrayInfo_t*)AllocFrameData( nModelTypeCount * sizeof(StudioModelArrayInfo_t) );
+	StudioArrayInstanceData_t *instanceData = (StudioArrayInstanceData_t*)AllocFrameData( nTotalModelCount * sizeof(StudioArrayInstanceData_t) );
+	if ( !arrayInfo || !instanceData )
+		return;
 
 	int nCurInstance = 0;
 	for ( int i = 0; i < nModelTypeCount; ++i )
@@ -1536,12 +1647,14 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 	ComputeModelLODs( nModelTypeCount, pModelList, pModelListNode, renderMode );
 
 	// Sort processing list by body, lod, skin, etc.
-#ifdef USE_RENDERDATA_CACHE
-	CMatRenderData< RenderModelInfo_t > &rdRenderModelInfo = (*GetCachedRenderData<RenderModelInfo_t>( m_CachedRenderModelInfo, m_pRenderContext, nCount ));
-#else
-	CMatRenderData< RenderModelInfo_t > rdRenderModelInfo( m_pRenderContext, nCount );
-#endif // USE_RENDERDATA_CACHE
-	RenderModelInfo_t *pSortedModelListNode = rdRenderModelInfo.Base();	
+	// Instances are what DrawModelArray hands to the material thread. They cannot
+	// live in LockRenderData: that pool is released before the replay runs.
+	RenderModelInfo_t *pSortedModelListNode = (RenderModelInfo_t*)AllocFrameData( nCount * sizeof(RenderModelInfo_t) );
+	if ( !pSortedModelListNode )
+	{
+		m_pRenderContext = NULL;
+		return;
+	}
 	SortModels( pSortedModelListNode, nModelTypeCount, pModelList, pModelListNode );
 
 	// Setup bones
@@ -1556,9 +1669,14 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 	// Setup lighting
 	int nColorMeshHandles = SetupLighting( pLightingList, nModelTypeCount, pModelList, pColorMeshHandles, renderMode );
 
-	// Setup flashlights + decals
-	StudioModelArrayInfo2_t info;
-	SetupFlashlightsAndDecals( &info, nModelTypeCount, pModelList, nCount, pSortedModelListNode, renderMode );
+	// Setup flashlights + decals. DrawModelArray queues this struct by pointer.
+	StudioModelArrayInfo2_t *pDrawInfo = (StudioModelArrayInfo2_t*)AllocFrameData( sizeof(StudioModelArrayInfo2_t) );
+	if ( !pDrawInfo )
+	{
+		m_pRenderContext = NULL;
+		return;
+	}
+	SetupFlashlightsAndDecals( pDrawInfo, nModelTypeCount, pModelList, nCount, pSortedModelListNode, renderMode );
 
 	// Setup per-instance color modulation
 	SetupPerInstanceColorModulation( nModelTypeCount, pModelList );
@@ -1573,7 +1691,7 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 	}
 
 	// Draw models
-	RenderModels( &info, nModelTypeCount, pModelList, nCount, renderMode );
+	RenderModels( pDrawInfo, nModelTypeCount, pModelList, nCount, renderMode );
 
 	rdLock.Release();
 	
@@ -1583,9 +1701,8 @@ void CModelRenderSystem::DrawModels( ModelRenderSystemData_t *pEntities, int nCo
 		stackfree( pColorMeshHandles );
 	}
 
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
-
+	// Bone memory stays live for the material thread. Freed next frame when
+	// AllocBoneMemory flips to the other stack.
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
 
 	m_pRenderContext = NULL;
@@ -1635,7 +1752,13 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 	ComputeModelLODs( nModelTypeCount, pModelList, pModelListNode, renderMode );
 
 	// Sort processing list by body, lod, skin, etc.
-	RenderModelInfo_t *pSortedModelListNode = (RenderModelInfo_t*)stackalloc( nCount * sizeof(RenderModelInfo_t) );
+	RenderModelInfo_t *pSortedModelListNode = (RenderModelInfo_t*)AllocFrameData( nCount * sizeof(RenderModelInfo_t) );
+	if ( !pSortedModelListNode )
+	{
+		memset( pRenderData, 0, nCount * sizeof( TranslucentInstanceRenderData_t ) );
+		m_pRenderContext = NULL;
+		return;
+	}
 	SortModels( pSortedModelListNode, nModelTypeCount, pModelList, pModelListNode );
 
 	// Setup bones
@@ -1647,9 +1770,15 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 	// Setup lighting
 	pTempData->m_nColorMeshHandleCount = SetupLighting( pLightingList, nModelTypeCount, pModelList, pColorMeshHandles, renderMode );
 
-	// Setup flashlights + decals
-	StudioModelArrayInfo2_t info;
-	SetupFlashlightsAndDecals( &info, nModelTypeCount, pModelList, nCount, pSortedModelListNode, renderMode );
+	// Flashlight list is stored into the per-instance data copied below.
+	StudioModelArrayInfo2_t *pDrawInfo = (StudioModelArrayInfo2_t*)AllocFrameData( sizeof(StudioModelArrayInfo2_t) );
+	if ( !pDrawInfo )
+	{
+		memset( pRenderData, 0, nCount * sizeof( TranslucentInstanceRenderData_t ) );
+		m_pRenderContext = NULL;
+		return;
+	}
+	SetupFlashlightsAndDecals( pDrawInfo, nModelTypeCount, pModelList, nCount, pSortedModelListNode, renderMode );
 
 	// Setup per-instance color modulation
 	SetupPerInstanceColorModulation( nModelTypeCount, pModelList );
@@ -1659,10 +1788,9 @@ void CModelRenderSystem::ComputeTranslucentRenderData( ModelRenderSystemData_t *
 
 	// Draw models
 	SetupTranslucentData( nModelTypeCount, pModelList, nCount, pRenderData );
-	
-	// Blat out temporary memory for bone-to-world transforms
-	m_BoneToWorld.FreeAll( false );
 
+	// Bone memory stays live for the material thread. Freed next frame when
+	// AllocBoneMemory flips to the other stack.
 	RenderDebugOverlays( nModelTypeCount, pModelList, renderMode );
 
 	m_pRenderContext = NULL;
