@@ -59,6 +59,7 @@ public:
 	void			UpdateSelectionBox( int iXMin, int iYMin, int iXMax, int iYMax );
 	void			ClearSelectionBox();
 	bool			IsSelecting() { return m_bDrawingSelectBox; }
+	const CUtlVector< EHANDLE > &GetInSelectionBox() const { return m_InSelectionBox; }
 
 public:
 	// mouse listeners
