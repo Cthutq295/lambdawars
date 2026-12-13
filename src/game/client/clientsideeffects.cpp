@@ -102,7 +102,8 @@ boost::python::object CClientSideEffect::GetPyInstance()
 // END PySource Additions
 // =======================================
 
-#define MAX_EFFECTS 256
+// Quads, rally lines, and other client effects share this list. 256 fills up in a large fight.
+#define MAX_EFFECTS 4096
 
 //-----------------------------------------------------------------------------
 // Purpose: Implements effects list interface
@@ -176,6 +177,15 @@ void CEffectsList::AddEffect( CClientSideEffect *effect )
 	if ( m_nEffects >= MAX_EFFECTS )
 	{
 		DevWarning( 1, "No room for effect %s\n", effect->GetName() );
+		// The effect was not stored. Drop the extra Python reference, or free a C++ effect, or it leaks.
+#ifdef ENABLE_PYTHON
+		if ( effect->GetPyInstance().ptr() != Py_None )
+			effect->m_pyRef = boost::python::object();
+		else
+			delete effect;
+#else
+		delete effect;
+#endif
 		return;
 	}
 

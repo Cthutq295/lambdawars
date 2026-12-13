@@ -877,12 +877,19 @@ void CParticleSystemQuery::DrawModel( void *pModel, const matrix3x4_t &DrawMatri
 		MDL.m_flPlaybackRate = flAnimationRate;
 		MDL.m_flTime = pParticles->m_flCurTime;
 
-		if ( pStudioHdr )
+		if ( pStudioHdr && pStudioHdr->numbones > 0 )
 		{
 			CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 			CMatRenderData< matrix3x4_t > rdBoneToWorld( pRenderContext, pStudioHdr->numbones );
-			MDL.SetUpBones( DrawMatrix, pStudioHdr->numbones, rdBoneToWorld.Base() );
-			MDL.Draw(DrawMatrix, rdBoneToWorld.Base(), STUDIORENDER_DRAW_NO_SHADOWS );
+			matrix3x4_t *pBones = rdBoneToWorld.Base();
+			// LockRenderData returns NULL once the frame pool is exhausted
+			// (large running armies + selection circles + order-effect models).
+			// SetUpBones writes the pose with SSE and crashes on that NULL.
+			if ( pBones )
+			{
+				MDL.SetUpBones( DrawMatrix, pStudioHdr->numbones, pBones );
+				MDL.Draw( DrawMatrix, pBones, STUDIORENDER_DRAW_NO_SHADOWS );
+			}
 		}
 		else
 		{

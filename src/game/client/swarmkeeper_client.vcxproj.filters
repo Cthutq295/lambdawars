@@ -1112,6 +1112,9 @@
     <ClCompile Include="particles_new.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="lambdawars\unit_particle_cap.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="particles_simple.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
