@@ -363,15 +363,83 @@ bool CUnitBase::ShouldDraw( void )
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
 ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "30", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
 
+// off-view units always step at the fixed reduced rate below
+// (they are not visible, so crowd size does not matter), in-view units keep
+// the flat cap and only drop further when the in-view crowd gets big.
+// Large units (strider etc.) are exempt from the cap while in view.
+ConVar cl_unit_anim_offview_fps( "cl_unit_anim_offview_fps", "4", FCVAR_ARCHIVE,
+	"Anim FPS (pose steps/sec) for units outside the camera frustum. 0 = always full rate." );
+ConVar cl_unit_anim_inview_fps( "cl_unit_anim_inview_fps", "20", FCVAR_ARCHIVE,
+	"Anim FPS for in-view units when the in-view crowd reaches cl_unit_anim_inview_crowd." );
+ConVar cl_unit_anim_inview_crowd( "cl_unit_anim_inview_crowd", "50", FCVAR_ARCHIVE,
+	"At or above this many in-view animating units, in-view units use cl_unit_anim_inview_fps instead of cl_unit_anim_fps. 0 = disable." );
+ConVar cl_unit_anim_exempt_radius( "cl_unit_anim_exempt_radius", "35", FCVAR_ARCHIVE,
+	"Units with a larger 2D bounding radius skip the anim cap while in view (0 = disabled). "
+	"35 covers HULL_LARGE_CENTERED at strider/gunship scale 0.75 (radius ~40) and HULL_LARGE (~57); "
+	"the next smaller hulls are ~28." );
+
+// In-view crowd size per frame, for the in-view crowd rate above.
+static int s_nInViewFrame = -1;
+static int s_nUnitsInViewThisFrame = 0;
+static int s_nUnitsInViewLastFrame = 0;
+
+static void UnitCrowd_NoteInViewUnit()
+{
+	if ( s_nInViewFrame != gpGlobals->framecount )
+	{
+		s_nUnitsInViewLastFrame = s_nUnitsInViewThisFrame;
+		s_nUnitsInViewThisFrame = 0;
+		s_nInViewFrame = gpGlobals->framecount;
+	}
+	++s_nUnitsInViewThisFrame;
+}
+
+static bool Unit_IsInViewFrustum( CUnitBase *pUnit )
+{
+	Vector vMins, vMaxs;
+	pUnit->CollisionProp()->WorldSpaceAABB( &vMins, &vMaxs );
+	return engine->IsBoxVisible( vMins, vMaxs );
+}
+
+static bool Unit_IsAnimCapExempt( CUnitBase *pUnit )
+{
+	const float flRadius = cl_unit_anim_exempt_radius.GetFloat();
+	return flRadius > 0.0f && pUnit->CollisionProp()->BoundingRadius2D() > flRadius;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 void CUnitBase::UpdateClientSideAnimation()
 {
-	const float flMaxFps = cl_unit_anim_fps.GetFloat();
 	const bool bLocalControlled = ( GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() );
 
-	if ( flMaxFps > 0.0f && !bLocalControlled )
+	// Possessed units and large units in view (strider etc.) animate at full
+	// rate. Off-view units step at the fixed reduced rate; in-view units
+	// keep the flat cap, dropping to cl_unit_anim_inview_fps when the
+	// in-view crowd is big.
+	const bool bInView = bLocalControlled || Unit_IsInViewFrustum( this );
+	if ( bInView )
+		UnitCrowd_NoteInViewUnit();
+
+	const bool bCapExempt = bLocalControlled || ( bInView && Unit_IsAnimCapExempt( this ) );
+
+	float flMaxFps = cl_unit_anim_fps.GetFloat();
+	if ( flMaxFps > 0.0f )
+	{
+		if ( !bInView )
+		{
+			flMaxFps = cl_unit_anim_offview_fps.GetFloat();
+		}
+		else if ( !bCapExempt )
+		{
+			const int nInViewCrowd = cl_unit_anim_inview_crowd.GetInt();
+			if ( nInViewCrowd > 0 && s_nUnitsInViewLastFrame >= nInViewCrowd )
+				flMaxFps = cl_unit_anim_inview_fps.GetFloat();
+		}
+	}
+
+	if ( flMaxFps > 0.0f && !bCapExempt )
 	{
 		const float flStep = 1.0f / flMaxFps;
 		if ( m_flLastClientAnimTime < 0.0f || gpGlobals->curtime < m_flLastClientAnimTime )
@@ -382,7 +450,7 @@ void CUnitBase::UpdateClientSideAnimation()
 			return;
 
 		m_flLastClientAnimTime = gpGlobals->curtime;
-		m_flClientAnimInterval = clamp( dt, 0.0f, 0.2f );
+		m_flClientAnimInterval = clamp( dt, 0.0f, Max( 0.2f, 2.0f * flStep ) );
 	}
 	else
 	{
@@ -419,7 +487,7 @@ void CUnitBase::UpdateClientSideAnimation()
 
 float CUnitBase::LastBoneChangedTime()
 {
-	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() )
+	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || Unit_IsAnimCapExempt( this ) )
 		return FLT_MAX;
 
 	const Vector &curOrigin = GetRenderOrigin();
