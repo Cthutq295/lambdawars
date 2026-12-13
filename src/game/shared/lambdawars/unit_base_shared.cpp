@@ -177,6 +177,12 @@ CUnitBase::CUnitBase() : m_fAccuracy(1.0f), m_bCanBeSeen(true)
 	m_fEyePitch = 0;
 #ifdef CLIENT_DLL
 	m_fSmoothedEyePitch = 0;
+	m_flLastClientAnimTime = -1.0f;
+	m_flClientAnimInterval = 0.0f;
+	m_flLastBoneChangedTime = -FLT_MAX;
+	m_vLastBoneOrigin = vec3_origin;
+	m_angLastBoneAngles = vec3_angle;
+	m_nLastBoneSequence = -1;
 #endif // 0
 	m_fEyeYaw = 0;
 

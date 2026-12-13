@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -29,7 +29,8 @@ UnitBaseAnimState::~UnitBaseAnimState()
 float UnitBaseAnimState::GetAnimTimeInterval( void ) const
 {
 #ifdef CLIENT_DLL
-	return gpGlobals->frametime;
+	float dt = GetOuter()->GetClientAnimInterval();
+	return ( dt > 0.0f ) ? dt : gpGlobals->frametime;
 #else
 	return GetOuter()->GetAnimTimeInterval();
 #endif // CLIENT_DLL

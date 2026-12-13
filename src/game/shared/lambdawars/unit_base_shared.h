@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose:		Base Unit
 //
@@ -252,6 +252,8 @@ public:
 
 	virtual bool		ShouldDraw( void );
 	virtual void		UpdateClientSideAnimation();
+	virtual float		LastBoneChangedTime();
+	float				GetClientAnimInterval() const { return m_flClientAnimInterval; }
 
 	virtual void		OnActiveWeaponChanged() {}
 
@@ -603,6 +605,14 @@ private:
 	// Client simulation time
 	float					m_fNextSimulationUpdate;
 	Vector					m_vecOldUnitOrigin;
+
+	// Client animation throttling
+	float				m_flLastClientAnimTime;
+	float				m_flClientAnimInterval;
+	float				m_flLastBoneChangedTime;
+	Vector				m_vLastBoneOrigin;
+	QAngle				m_angLastBoneAngles;
+	int					m_nLastBoneSequence;
 
 	// Glow
 	CGlowObject *m_pTeamColorGlowEffect;

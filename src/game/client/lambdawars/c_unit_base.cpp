@@ -361,28 +361,51 @@ bool CUnitBase::ShouldDraw( void )
 }
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
+ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "30", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
 
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 void CUnitBase::UpdateClientSideAnimation()
 {
+	const float flMaxFps = cl_unit_anim_fps.GetFloat();
+	const bool bLocalControlled = ( GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() );
+
+	if ( flMaxFps > 0.0f && !bLocalControlled )
+	{
+		const float flStep = 1.0f / flMaxFps;
+		if ( m_flLastClientAnimTime < 0.0f || gpGlobals->curtime < m_flLastClientAnimTime )
+			m_flLastClientAnimTime = gpGlobals->curtime - fmodf( (float)entindex() * 0.0073f, flStep );
+
+		const float dt = gpGlobals->curtime - m_flLastClientAnimTime;
+		if ( dt < flStep )
+			return;
+
+		m_flLastClientAnimTime = gpGlobals->curtime;
+		m_flClientAnimInterval = clamp( dt, 0.0f, 0.2f );
+	}
+	else
+	{
+		m_flLastClientAnimTime = gpGlobals->curtime;
+		m_flClientAnimInterval = gpGlobals->frametime;
+	}
+
 	if( m_bUpdateClientAnimations )
 	{
 		// Eye yaw is not networked. The possessing player writes it from their
 		// command on this client only. Everyone else uses the replicated body
 		// yaw, which the server already updates while the unit is controlled.
-		if( GetCommander() != C_HL2WarsPlayer::GetLocalHL2WarsPlayer() )
+		if( !bLocalControlled )
 		{
 			m_fEyeYaw = EyeAngles()[YAW];
 		}
 
 		if( GetSequence() != -1 )
-			FrameAdvance( gpGlobals->frametime );
+			FrameAdvance( m_flClientAnimInterval );
 
 		if( m_pAnimState )
 		{
-			m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, gpGlobals->frametime );
+			m_fSmoothedEyePitch = Unit_ClampYaw( 25.0f, m_fSmoothedEyePitch, m_fEyePitch, m_flClientAnimInterval );
 
 			m_pAnimState->Update( m_fEyeYaw, m_fSmoothedEyePitch );
 		}
@@ -390,6 +413,29 @@ void CUnitBase::UpdateClientSideAnimation()
 
 	if( GetSequence() != -1 )
 		OnLatchInterpolatedVariables( LATCH_ANIMATION_VAR );
+
+	m_flLastBoneChangedTime = gpGlobals->curtime;
+}
+
+float CUnitBase::LastBoneChangedTime()
+{
+	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() )
+		return FLT_MAX;
+
+	const Vector &curOrigin = GetRenderOrigin();
+	const QAngle &curAngles = GetRenderAngles();
+	const int curSeq = GetSequence();
+	if ( curOrigin != m_vLastBoneOrigin || curAngles != m_angLastBoneAngles || curSeq != m_nLastBoneSequence )
+	{
+		m_vLastBoneOrigin = curOrigin;
+		m_angLastBoneAngles = curAngles;
+		m_nLastBoneSequence = curSeq;
+		m_flLastBoneChangedTime = gpGlobals->curtime;
+	}
+
+	// SetupBones checks (LastBoneChangedTime() >= m_flLastBoneSetupTime).
+	// Return curtime on the frame bones changed, and slightly older on skipped frames so cached bones are reused.
+	return ( m_flLastBoneChangedTime >= gpGlobals->curtime ) ? gpGlobals->curtime : ( m_flLastBoneChangedTime - 0.001f );
 }
 
 //-----------------------------------------------------------------------------
