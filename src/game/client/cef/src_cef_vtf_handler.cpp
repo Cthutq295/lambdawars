@@ -186,7 +186,8 @@ CefRefPtr<CefResourceHandler> VTFSchemeHandlerFactory::Create(CefRefPtr<CefBrows
 	CefURLParts parts;
 	CefParseURL(request->GetURL(), parts);
 
-	std::string strVtfPath = CefString(&parts.path);
+	// vtf is a standard scheme: vtf://overviews/x.vtf has host "overviews" and path "/x.vtf"
+	std::string strVtfPath = CefString(&parts.host).ToString() + CefString(&parts.path).ToString();
 	// A query, like ?v=<time> so a replaced file isn't shown from the cache, isn't part of the file name
 	size_t iQuery = strVtfPath.find( '?' );
 	if( iQuery != std::string::npos )

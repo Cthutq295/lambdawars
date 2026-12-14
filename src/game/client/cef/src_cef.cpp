@@ -228,7 +228,10 @@ void ClientApp::OnBeforeCommandLineProcessing( const CefString& process_type, Ce
 void ClientApp::OnRegisterCustomSchemes( CefRawPtr<CefSchemeRegistrar> registrar)
 {
 	registrar->AddCustomScheme( "avatar", CEF_SCHEME_OPTION_STANDARD );
-	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_NONE );
+	// Standard: since CEF 156 requests of a non-standard custom scheme don't reach the scheme handler
+	// (ERR_UNKNOWN_URL_SCHEME). vtf://overviews/x.vtf has host "overviews", see VTFSchemeHandlerFactory.
+	// Must match the render process (cef_process_helper/client_app.cpp).
+	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_STANDARD );
 	registrar->AddCustomScheme( "local", CEF_SCHEME_OPTION_STANDARD );
 }
 
