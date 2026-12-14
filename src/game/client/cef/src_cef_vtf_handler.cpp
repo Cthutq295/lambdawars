@@ -186,7 +186,8 @@ CefRefPtr<CefResourceHandler> VTFSchemeHandlerFactory::Create(CefRefPtr<CefBrows
 	CefURLParts parts;
 	CefParseURL(request->GetURL(), parts);
 
-	std::string strVtfPath = CefString(&parts.path);
+	// vtf is a standard scheme: vtf://overviews/x.vtf has host "overviews" and path "/x.vtf"
+	std::string strVtfPath = CefString(&parts.host).ToString() + CefString(&parts.path).ToString();
 
 	char vtfPath[MAX_PATH];
 	V_snprintf( vtfPath, sizeof( vtfPath ), "materials/%s", strVtfPath.c_str() );

@@ -170,7 +170,8 @@ void ClientApp::OnBeforeCommandLineProcessing( const CefString& process_type, Ce
 void ClientApp::OnRegisterCustomSchemes( CefRawPtr<CefSchemeRegistrar> registrar)
 {
 	registrar->AddCustomScheme( "avatar", CEF_SCHEME_OPTION_STANDARD );
-	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_NONE );
+	// Standard, like in the browser process (src_cef.cpp)
+	registrar->AddCustomScheme( "vtf", CEF_SCHEME_OPTION_STANDARD );
 	registrar->AddCustomScheme( "local", CEF_SCHEME_OPTION_STANDARD );
 }
 
