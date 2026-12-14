@@ -235,7 +235,13 @@ void CHL2WarsInput::SwitchConfig(const char *pSaveCurConfigTo,
 		bool bHaveConfig = filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfig ), "MOD" );
 		bool bHaveDefault = pSwitchToConfigDefault && filesystem->FileExists( VarArgs( "cfg/%s", pSwitchToConfigDefault ), "MOD" );
 
-		if( bRefreshFromDefault || !bHaveConfig )
+		// The first person keys set on the settings page of the menu. The menu writes this file from the
+		// default and the changed keys, never from the live binds, so it has no stale keys.
+		if( bRefreshFromDefault && filesystem->FileExists( "cfg/config_fps_custom.cfg", "MOD" ) )
+		{
+			pExecConfig = "config_fps_custom.cfg";
+		}
+		else if( bRefreshFromDefault || !bHaveConfig )
 		{
 			if( !bHaveDefault )
 			{
