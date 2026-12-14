@@ -17,6 +17,7 @@
 #include <vgui/IScheme.h>
 
 #include "c_hl2wars_player.h"
+#include "hl2wars_shareddefs.h"
 #include "hl2wars_util_shared.h"
 #include "iinput.h"
 #include "networkstringtable_clientdll.h"
@@ -383,26 +384,31 @@ static int s_nInViewFrame = -1;
 static int s_nUnitsInViewThisFrame = 0;
 static int s_nUnitsInViewLastFrame = 0;
 
-static void UnitCrowd_NoteInViewUnit()
+static void UnitCrowd_AdvanceFrame()
 {
 	if ( s_nInViewFrame != gpGlobals->framecount )
 	{
-		s_nUnitsInViewLastFrame = s_nUnitsInViewThisFrame;
+		s_nUnitsInViewLastFrame = ( gpGlobals->framecount - s_nInViewFrame == 1 ) ? s_nUnitsInViewThisFrame : 0;
 		s_nUnitsInViewThisFrame = 0;
 		s_nInViewFrame = gpGlobals->framecount;
 	}
-	++s_nUnitsInViewThisFrame;
 }
 
 static bool Unit_IsInViewFrustum( CUnitBase *pUnit )
 {
+	if ( pUnit->IsDormant() || !pUnit->ShouldDraw() )
+		return false;
+
 	Vector vMins, vMaxs;
 	pUnit->CollisionProp()->WorldSpaceAABB( &vMins, &vMaxs );
-	return engine->IsBoxVisible( vMins, vMaxs );
+	return engine->IsBoxVisible( vMins, vMaxs ) && !engine->CullBox( vMins, vMaxs );
 }
 
 static bool Unit_IsAnimCapExempt( CUnitBase *pUnit )
 {
+	if ( pUnit->GetCollisionGroup() == WARS_COLLISION_GROUP_BUILDING )
+		return false;
+
 	const float flRadius = cl_unit_anim_exempt_radius.GetFloat();
 	return flRadius > 0.0f && pUnit->CollisionProp()->BoundingRadius2D() > flRadius;
 }
@@ -412,17 +418,20 @@ static bool Unit_IsAnimCapExempt( CUnitBase *pUnit )
 //-----------------------------------------------------------------------------
 void CUnitBase::UpdateClientSideAnimation()
 {
+	UnitCrowd_AdvanceFrame();
+
 	const bool bLocalControlled = ( GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() );
 
-	// Possessed units and large units in view (strider etc.) animate at full
-	// rate. Off-view units step at the fixed reduced rate; in-view units
-	// keep the flat cap, dropping to cl_unit_anim_inview_fps when the
-	// in-view crowd is big.
+	// Possessed units and large non-building units in view (strider etc.) animate
+	// at full rate. Off-view, dormant, and FOW-hidden units step at the fixed
+	// reduced rate; in-view units keep the flat cap, dropping to
+	// cl_unit_anim_inview_fps when the in-view crowd is big.
 	const bool bInView = bLocalControlled || Unit_IsInViewFrustum( this );
-	if ( bInView )
-		UnitCrowd_NoteInViewUnit();
+	if ( bInView && GetCollisionGroup() != WARS_COLLISION_GROUP_BUILDING )
+		++s_nUnitsInViewThisFrame;
 
 	const bool bCapExempt = bLocalControlled || ( bInView && Unit_IsAnimCapExempt( this ) );
+	m_bLastAnimCapExempt = bCapExempt;
 
 	float flMaxFps = cl_unit_anim_fps.GetFloat();
 	if ( flMaxFps > 0.0f )
@@ -487,7 +496,7 @@ void CUnitBase::UpdateClientSideAnimation()
 
 float CUnitBase::LastBoneChangedTime()
 {
-	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || Unit_IsAnimCapExempt( this ) )
+	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || m_bLastAnimCapExempt )
 		return FLT_MAX;
 
 	const Vector &curOrigin = GetRenderOrigin();

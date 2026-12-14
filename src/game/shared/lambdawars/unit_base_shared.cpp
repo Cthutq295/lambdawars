@@ -1,4 +1,4 @@
-//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
+//====== Copyright © Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -183,6 +183,7 @@ CUnitBase::CUnitBase() : m_fAccuracy(1.0f), m_bCanBeSeen(true)
 	m_vLastBoneOrigin = vec3_origin;
 	m_angLastBoneAngles = vec3_angle;
 	m_nLastBoneSequence = -1;
+	m_bLastAnimCapExempt = false;
 #endif // 0
 	m_fEyeYaw = 0;
 
@@ -722,7 +723,7 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 	iNumShots = info.m_iShots;
 	flActualDamage = info.m_flDamage;
 
-	// Resolve default ammo damage once up front. Do not touch tr.m_pEnt here ï¿½
+	// Resolve default ammo damage once up front. Do not touch tr.m_pEnt here -
 	// the trace has not run yet (was uninitialized and could crash under mass fire).
 	if ( flActualDamage == 0.0 && g_pGameRules )
 	{
