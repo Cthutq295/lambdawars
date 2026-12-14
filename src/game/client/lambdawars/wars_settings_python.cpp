@@ -23,6 +23,9 @@
 #include "vgui/IVGui.h"
 #include "gameui/wars/basemodpanel.h"
 #include "gameui/wars/vaudio.h"
+#ifdef WIN32
+#include "winlite.h"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -47,10 +50,23 @@ static bp::list PyGetVideoModes()
 	return modes;
 }
 
+// The size of the desktop, in real pixels. The engine reads its size once at startup, before the game is
+// DPI aware, so with Windows display scaling it reports the scaled size (2560 x 1440 for 3840 x 2160 at 150%)
+// and the windowed modes would stop there. The current mode of the primary display isn't scaled.
 static bp::tuple PyGetDesktopResolution()
 {
 	int width, height;
 	gameuifuncs->GetDesktopResolution( width, height );
+#ifdef WIN32
+	DEVMODEW mode;
+	V_memset( &mode, 0, sizeof( mode ) );
+	mode.dmSize = sizeof( mode );
+	if( EnumDisplaySettingsW( NULL, ENUM_CURRENT_SETTINGS, &mode ) && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0 )
+	{
+		width = Max( width, (int)mode.dmPelsWidth );
+		height = Max( height, (int)mode.dmPelsHeight );
+	}
+#endif // WIN32
 	return bp::make_tuple( width, height );
 }
 
