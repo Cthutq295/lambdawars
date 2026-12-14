@@ -1553,7 +1553,7 @@ public:
 	CInterpolatedVar( const char *pDebugName = NULL )
 		: CInterpolatedVarArrayBase< Type, false >(pDebugName) 
 	{
-		SetMaxCount( 0.0f, 1 );
+		this->SetMaxCount( 0.0f, 1 );
 	}
 };
 

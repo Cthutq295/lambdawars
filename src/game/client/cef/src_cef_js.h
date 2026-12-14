@@ -18,7 +18,7 @@ class CefFrame;
 class JSObject : public CefBaseRefCounted
 {
 public:
-	JSObject( const char *pName = "", const char *pUUID = NULL );
+	JSObject( const char *pName = "", const char *pUUID = nullptr );
 	~JSObject();
 
 	CefString GetIdentifier();

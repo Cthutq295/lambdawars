@@ -222,8 +222,9 @@ public:
 	virtual void		GroundMove();
 	bool				CheckStep( const UnitCheckStepArgs_t &args, UnitCheckStepResult_t *pResult );
 
-	// Tracing
-	void	TraceUnitBBox( const Vector& start, const Vector& end, unsigned int fMask, int collisionGroup, trace_t& pm );
+	// Tracing. bAllowCache uses the per-move leaf list, which can report a hull
+	// standing on the floor as startsolid. Pass false to trace the world directly.
+	void	TraceUnitBBox( const Vector& start, const Vector& end, unsigned int fMask, int collisionGroup, trace_t& pm, bool bAllowCache = true );
 
 	// Friction
 	void	Friction( void );
@@ -251,6 +252,11 @@ public:
 
 	// Helper for getting "unstuck"
 	virtual void DoUnstuck();
+
+	// A hull that only intersects the floor is standing, not stuck. Lift it onto
+	// the walkable plane and keep the ground entity. Returns false when the
+	// embed is deeper than a step and the full unstuck hack should run.
+	bool ResolveShallowEmbed();
 
 protected:
 	void CheckVelocity( void );
@@ -308,7 +314,7 @@ inline void UnitBaseLocomotion::IgnoreFriction( float duration )
 //-----------------------------------------------------------------------------
 // Traces player movement + position
 //-----------------------------------------------------------------------------
-inline void UnitBaseLocomotion::TraceUnitBBox( const Vector& start, const Vector& end, unsigned int fMask, int collisionGroup, trace_t& pm )
+inline void UnitBaseLocomotion::TraceUnitBBox( const Vector& start, const Vector& end, unsigned int fMask, int collisionGroup, trace_t& pm, bool bAllowCache )
 {
 	//VPROF( "UnitBaseLocomotion::TraceUnitBBox" );
 	VPROF_BUDGET( "UnitBaseLocomotion::TraceUnitBBox", VPROF_BUDGETGROUP_UNITS );
@@ -317,7 +323,7 @@ inline void UnitBaseLocomotion::TraceUnitBBox( const Vector& start, const Vector
 	ray.Init( start, end, m_vecMins, m_vecMaxs );
 	CTraceFilterUnitNav filter(m_pOuter, m_pOuter, collisionGroup);
 	//CTraceFilterSimple filter(m_pOuter, collisionGroup);
-	if ( m_pTraceListData && m_pTraceListData->CanTraceRay(ray) )
+	if ( bAllowCache && m_pTraceListData && m_pTraceListData->CanTraceRay(ray) )
 	{
 		enginetrace->TraceRayAgainstLeafAndEntityList( ray, m_pTraceListData, fMask, &filter, &pm );
 	}

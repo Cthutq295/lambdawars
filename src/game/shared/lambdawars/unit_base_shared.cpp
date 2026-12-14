@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -141,11 +141,21 @@ void MapUnits( boost::python::object method )
 //-----------------------------------------------------------------------------
 Disposition_t g_playerrelationships[MAX_PLAYERS][MAX_PLAYERS];
 
+#ifdef CLIENT_DLL
+extern void InvalidateAllEntityTeamColors();
+#endif
+
 void SetPlayerRelationShip(int p1, int p2, Disposition_t rel)
 {
 	if( p1 < 0 || p1 >= MAX_PLAYERS || p2 < 0 || p2 >= MAX_PLAYERS )
 		return;
-	g_playerrelationships[p1][p2] = rel;
+	if( g_playerrelationships[p1][p2] != rel )
+	{
+		g_playerrelationships[p1][p2] = rel;
+#ifdef CLIENT_DLL
+		InvalidateAllEntityTeamColors();
+#endif
+	}
 }
 
 Disposition_t GetPlayerRelationShip(int p1, int p2)
@@ -167,6 +177,12 @@ CUnitBase::CUnitBase() : m_fAccuracy(1.0f), m_bCanBeSeen(true)
 	m_fEyePitch = 0;
 #ifdef CLIENT_DLL
 	m_fSmoothedEyePitch = 0;
+	m_flLastClientAnimTime = -1.0f;
+	m_flClientAnimInterval = 0.0f;
+	m_flLastBoneChangedTime = -FLT_MAX;
+	m_vLastBoneOrigin = vec3_origin;
+	m_angLastBoneAngles = vec3_angle;
+	m_nLastBoneSequence = -1;
 #endif // 0
 	m_fEyeYaw = 0;
 
@@ -630,12 +646,8 @@ void CUnitBase::TraceAttack( const CTakeDamageInfo &info, const Vector &vecDir, 
 //-----------------------------------------------------------------------------
 void CUnitBase::DoMuzzleFlash()
 {
-	if( GetCommander() )
-	{
-		// Muzzleflash viewmodels
-		GetCommander()->DoMuzzleFlash();
-	}
-
+	// Do not also flash the commander's viewmodel. That flash is parented to
+	// the eyes, so while possessing it draws on the body next to the unit muzzle.
 	BaseClass::DoMuzzleFlash();
 }
 
@@ -659,11 +671,25 @@ bool CUnitBase::AreAttacksPassable( CBaseEntity *pTarget )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+#ifdef CLIENT_DLL
+ConVar cl_unit_max_fx_per_frame( "cl_unit_max_fx_per_frame", "64", FCVAR_ARCHIVE,
+	"Max unit tracers+impacts per frame under army fire (0 = unlimited). Cuts Client Simulation spikes." );
+#endif
+
 void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 {
 	VPROF_BUDGET( "CUnitBase::FireBullets", VPROF_BUDGETGROUP_UNITS );
 
 	static int	tracerCount;
+#ifdef CLIENT_DLL
+	static int s_nFxFrame = -1;
+	static int s_nFxThisFrame = 0;
+	if ( s_nFxFrame != gpGlobals->framecount )
+	{
+		s_nFxFrame = gpGlobals->framecount;
+		s_nFxThisFrame = 0;
+	}
+#endif
 	trace_t		tr;
 	CAmmoDef*	pAmmoDef	= GetAmmoDef();
 	int			nDamageType	= pAmmoDef->DamageType(info.m_iAmmoType);
@@ -695,9 +721,12 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 
 	iNumShots = info.m_iShots;
 	flActualDamage = info.m_flDamage;
-	if ( flActualDamage == 0.0 )
+
+	// Resolve default ammo damage once up front. Do not touch tr.m_pEnt here ï¿½
+	// the trace has not run yet (was uninitialized and could crash under mass fire).
+	if ( flActualDamage == 0.0 && g_pGameRules )
 	{
-		flActualDamage = g_pGameRules->GetAmmoDamage( pAttacker, tr.m_pEnt, info.m_iAmmoType );
+		flActualDamage = g_pGameRules->GetAmmoDamage( pAttacker, NULL, info.m_iAmmoType );
 	}
 
 	flActualDamage *= m_fAccuracy; // Pretty much a damage modifier
@@ -732,7 +761,7 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 		Vector vecTracerDest = tr.endpos;
 
 		// do damage, paint decals
-		if (tr.fraction != 1.0)
+		if (tr.fraction != 1.0 && tr.m_pEnt)
 		{
 			CTakeDamageInfo dmgInfo( pAttacker, pAttacker, flActualDamage, nDamageType );
 			CalculateBulletDamageForce( &dmgInfo, info.m_iAmmoType, vecDir, tr.endpos );
@@ -741,7 +770,7 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 #ifdef ENABLE_PYTHON
 			dmgInfo.SetAttributes( info.m_Attributes );
 #endif // ENABLE_PYTHON
-			(dynamic_cast<CBaseEntity *>(tr.m_pEnt))->DispatchTraceAttack( dmgInfo, vecDir, &tr );
+			tr.m_pEnt->DispatchTraceAttack( dmgInfo, vecDir, &tr );
 
 			// Effects only, FireBullets should be called on the client.
 			// Dispatching on the server generates far too many events/data!
@@ -750,16 +779,27 @@ void CUnitBase::FireBullets( const FireBulletsInfo_t &info )
 			if( m_bServerDoImpactAndTracer )
 #endif // CLIENT_DLL
 			{
-				DoImpactEffect( tr, nDamageType );
+#ifdef CLIENT_DLL
+				const int nFxCap = cl_unit_max_fx_per_frame.GetInt();
+				const bool bDoFx = ( nFxCap <= 0 ) || ( s_nFxThisFrame < nFxCap );
+				if ( bDoFx )
+					++s_nFxThisFrame;
+#else
+				const bool bDoFx = true;
+#endif
+				if ( bDoFx )
+				{
+					DoImpactEffect( tr, nDamageType );
 
-				Vector vecTracerSrc = vec3_origin;
-				ComputeTracerStartPosition( info.m_vecSrc, &vecTracerSrc );
+					Vector vecTracerSrc = vec3_origin;
+					ComputeTracerStartPosition( info.m_vecSrc, &vecTracerSrc );
 
-				trace_t Tracer;
-				Tracer = tr;
-				Tracer.endpos = vecTracerDest;
+					trace_t Tracer;
+					Tracer = tr;
+					Tracer.endpos = vecTracerDest;
 
-				MakeTracer( vecTracerSrc, Tracer, pAmmoDef->TracerType(info.m_iAmmoType) );
+					MakeTracer( vecTracerSrc, Tracer, pAmmoDef->TracerType(info.m_iAmmoType) );
+				}
 			}
 		}
 	}

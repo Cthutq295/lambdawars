@@ -8,6 +8,7 @@
 #include "cbase.h"
 #include "particlemgr.h"
 #include "particles_new.h"
+#include "lambdawars/unit_particle_cap.h"
 #include "iclientmode.h"
 #include "engine/ivdebugoverlay.h"
 #include "particle_property.h"
@@ -25,7 +26,6 @@
 
 extern ConVar cl_particleeffect_aabb_buffer;
 extern ConVar cl_particles_show_bbox;
-
 
 //-----------------------------------------------------------------------------
 // Constructor, destructor
@@ -208,10 +208,14 @@ void CNewParticleEffect::Construct()
 	SetRenderable( this );
 
 	RecordCreation();
+
+	UnitParticle_Register( this );
 }
 
 CNewParticleEffect::~CNewParticleEffect(void)
 {
+	UnitParticle_Unregister( this );
+
 	if ( m_bRecord && m_nToolParticleEffectId != TOOLPARTICLESYSTEMID_INVALID && clienttools->IsInRecordingMode() )
 	{
 		static ParticleSystemDestroyedState_t state;

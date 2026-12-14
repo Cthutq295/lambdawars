@@ -11,8 +11,10 @@
 // $NoKeywords: $
 //=============================================================================//
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
 
+#include "src_cef_compat.h"
 #pragma warning( disable : 4800  )  // disable forcing int to bool performance warning
 
 // VGUI panel includes
@@ -51,6 +53,7 @@
 
 #ifdef ENABLE_CEF
 #include "src_cef.h"
+#include "src_cef_browser.h"
 #endif // ENABLE_CEF
 
 extern ConVar cl_leveloverviewmarker;

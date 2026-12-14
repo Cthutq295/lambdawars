@@ -4,6 +4,7 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
 #include "src_cef_texgen.h"
 #include "src_cef_browser.h"

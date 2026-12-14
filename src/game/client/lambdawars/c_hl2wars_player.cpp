@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -74,7 +74,6 @@ C_HL2WarsPlayer::C_HL2WarsPlayer() : m_bOldIsStrategicModeOn(false)
 	m_NetworkedFactionName[0] = 0;
 	m_bCamValid = false;
 }
-
 
 C_HL2WarsPlayer::~C_HL2WarsPlayer()
 {

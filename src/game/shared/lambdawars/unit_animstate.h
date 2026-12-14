@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright Â© Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -157,6 +157,11 @@ public:
 	// overrides this to handle events like jumping, firing, etc.
 	virtual Activity CalcMainActivity();
 
+	// Speed used to pick idle vs run. On the client, a possessed unit's predicted
+	// velocity falls under the idle threshold between commands. Hold the last
+	// real speed across that gap so the two sequences are not restarted together.
+	float GetSmoothedXYSpeed();
+
 	virtual bool HandleClimbing( Activity &idealActivity );
 	virtual bool HandleJumping( Activity &idealActivity );
 	virtual bool HandleCrouching( Activity &idealActivity );
@@ -312,6 +317,10 @@ public:
 	bool m_bUseCombatState;
 	float m_fCombatStateTime;
 	bool m_bCombatStateIfEnemy;
+
+	// Client-only hold so a one-tick velocity dip does not swap back to idle.
+	float m_flMoveIntentTime;
+	float m_flMoveIntentSpeed;
 
 protected:
 	// The unit's eye yaw and pitch angles.

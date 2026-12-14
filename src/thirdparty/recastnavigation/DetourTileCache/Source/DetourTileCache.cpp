@@ -239,6 +239,11 @@ const dtTileCacheObstacle* dtTileCache::getObstacleByRef(dtObstacleRef ref)
 	return ob;
 }
 
+dtTileCacheMeshProcess::~dtTileCacheMeshProcess()
+{
+	// Defined out of line to fix the weak v-tables warning
+}
+
 dtStatus dtTileCache::addTile(unsigned char* data, const int dataSize, unsigned char flags, dtCompressedTileRef* result)
 {
 	// Make sure the data is in right format.
@@ -411,7 +416,7 @@ dtStatus dtTileCache::addBoxObstacle(const float* bmin, const float* bmax, unsig
 	dtVcopy(ob->box.bmax, bmax);
 
 	ob->areaId = areaId;
-
+	
 	ObstacleRequest* req = &m_reqs[m_nreqs++];
 	memset(req, 0, sizeof(ObstacleRequest));
 	req->action = REQUEST_ADD;
@@ -468,7 +473,7 @@ dtStatus dtTileCache::addPolygonObstacle(const float* pos, const float* convexHu
 {
 	if (m_nreqs >= MAX_REQUESTS)
 		return DT_FAILURE | DT_BUFFER_TOO_SMALL;
-    
+	
 	dtTileCacheObstacle* ob = 0;
 	if (m_nextFreeObstacle)
 	{
@@ -478,7 +483,7 @@ dtStatus dtTileCache::addPolygonObstacle(const float* pos, const float* convexHu
 	}
 	if (!ob)
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
-    
+	
 	unsigned short salt = ob->salt;
 	memset(ob, 0, sizeof(dtTileCacheObstacle));
 	ob->salt = salt;
@@ -492,15 +497,15 @@ dtStatus dtTileCache::addPolygonObstacle(const float* pos, const float* convexHu
 		dtVcopy(&ob->polygonBox.verts[i*3], &convexHullVertices[i*3]);
 	}
 	ob->areaId = areaId;
-    
+	
 	ObstacleRequest* req = &m_reqs[m_nreqs++];
 	memset(req, 0, sizeof(ObstacleRequest));
 	req->action = REQUEST_ADD;
 	req->ref = getObstacleRef(ob);
-    
+	
 	if (result)
 		*result = req->ref;
-    
+	
 	return DT_SUCCESS;
 }
 
@@ -734,12 +739,12 @@ dtStatus dtTileCache::buildNavMeshTile(const dtCompressedTileRef ref, dtNavMesh*
 			else if (ob->type == DT_OBSTACLE_BOX)
 			{
 				dtMarkBoxArea(*bc.layer, tile->header->bmin, m_params.cs, m_params.ch,
-					ob->box.bmin, ob->box.bmax, 0);
+					ob->box.bmin, ob->box.bmax, ob->areaId);
 			}
 			else if (ob->type == DT_OBSTACLE_ORIENTED_BOX)
 			{
 				dtMarkBoxArea(*bc.layer, tile->header->bmin, m_params.cs, m_params.ch,
-					ob->orientedBox.center, ob->orientedBox.halfExtents, ob->orientedBox.rotAux, 0);
+					ob->orientedBox.center, ob->orientedBox.halfExtents, ob->orientedBox.rotAux, ob->areaId);
 			}
 			else if (ob->type == DT_OBSTACLE_POLYGON)
 			{

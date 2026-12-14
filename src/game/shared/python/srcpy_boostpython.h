@@ -1,4 +1,4 @@
-//====== Copyright � Sandern Corporation, All rights reserved. ===========//
+//====== Copyright © Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: Safely wrap boost/python.hpp for usage in source engine code
 //
@@ -9,6 +9,23 @@
 #define SRCPY_BOOSTPYTHON_H
 #ifdef _WIN32
 #pragma once
+#endif
+
+// MSVC 2015+ requires complete types for typeid(); VS2013 allowed incomplete.
+// Boost.Python type_id() hits opaque engine forwards — complete them here only
+// for Python binding TUs (do not force-include project-wide; breaks .c / memoverride).
+#if defined(_MSC_VER) && (_MSC_VER >= 1900)
+#ifndef SRCPY_COMPLETE_MODEL_T
+#define SRCPY_COMPLETE_MODEL_T
+struct model_t { char _srcpy_opaque; };
+#endif
+namespace vgui
+{
+#ifndef SRCPY_COMPLETE_SURFACEPLAT
+#define SRCPY_COMPLETE_SURFACEPLAT
+struct SurfacePlat { char _srcpy_opaque; };
+#endif
+}
 #endif
 
 #include <boost/python.hpp>

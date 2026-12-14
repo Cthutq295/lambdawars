@@ -983,7 +983,35 @@ int CBeam::DrawModel( int flags, const RenderableInstance_t &instance )
 		}
 	}
 
+#if defined( CLIENT_DLL ) && defined( HL2WARS_DLL )
+	extern ConVar cl_teamcolor_relationbased;
+	bool bRestoreColor = false;
+	byte origR = 0, origG = 0, origB = 0;
+	if ( cl_teamcolor_relationbased.GetBool() )
+	{
+		C_BaseEntity *pOwnerEnt = m_hAttachEntity[1].Get();
+		if ( !pOwnerEnt || pOwnerEnt->GetOwnerNumber() < 2 )
+			pOwnerEnt = m_hAttachEntity[0].Get();
+		if ( pOwnerEnt && pOwnerEnt->GetOwnerNumber() >= 2 )
+		{
+			origR = GetRenderColorR();
+			origG = GetRenderColorG();
+			origB = GetRenderColorB();
+			Vector vColor = pOwnerEnt->GetTeamColor( true );
+			SetRenderColor( (byte)( vColor.x * 255.0f ), (byte)( vColor.y * 255.0f ), (byte)( vColor.z * 255.0f ) );
+			bRestoreColor = true;
+		}
+	}
+#endif
+
 	beams->DrawBeam( this, instance );
+
+#if defined( CLIENT_DLL ) && defined( HL2WARS_DLL )
+	if ( bRestoreColor )
+	{
+		SetRenderColor( origR, origG, origB );
+	}
+#endif
 	return 0;
 }
 

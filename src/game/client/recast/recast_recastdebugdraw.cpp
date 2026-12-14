@@ -26,7 +26,7 @@
 #include <math.h>
 #include "recast_debugdraw.h"
 #include "recast_recastdebugdraw.h"
-#include "recast/Recast.h"
+#include "Recast.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

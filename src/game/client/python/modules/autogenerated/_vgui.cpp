@@ -10,6 +10,8 @@
 
 #include "cbase.h"
 
+#include "engine/SndInfo.h" // AudioState_t complete for boost::python::type_id (MSVC 2015+)
+
 #include "vgui_controls/Controls.h"
 
 #include "vgui/Cursor.h"

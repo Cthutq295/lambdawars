@@ -75,7 +75,10 @@ inline void *ReallocUnattributed( void *pMem, size_t nSize )
 // this magic only works under win32
 // under linux this malloc() overrides the libc malloc() and so we
 // end up in a recursion (as MemAlloc_Alloc() calls malloc)
-#if _MSC_VER >= 1400
+#if _MSC_VER >= 1900
+#define ALLOC_CALL __declspec(noalias) __declspec(restrict)
+#define FREE_CALL __declspec(noalias)
+#elif _MSC_VER >= 1400
 #define ALLOC_CALL _CRTNOALIAS _CRTRESTRICT 
 #define FREE_CALL _CRTNOALIAS 
 #else
@@ -133,24 +136,42 @@ void *_malloc_base( size_t nSize )
 }
 #endif
 
+#if _MSC_VER >= 1900
+void *_calloc_base( size_t nCount, size_t nSize )
+{
+	void *pMem = AllocUnattributed( nCount * nSize );
+	memset(pMem, 0, nCount * nSize);
+	return pMem;
+}
+#else
 void *_calloc_base( size_t nSize )
 {
 	void *pMem = AllocUnattributed( nSize );
 	memset(pMem, 0, nSize);
 	return pMem;
 }
+#endif
 
 void *_realloc_base( void *pMem, size_t nSize )
 {
 	return ReallocUnattributed( pMem, nSize );
 }
 
+#if _MSC_VER >= 1900
+void *_recalloc_base( void *pMem, size_t nCount, size_t nSize )
+{
+	void *pMemOut = ReallocUnattributed( pMem, nCount * nSize );
+	memset(pMemOut, 0, nCount * nSize);
+	return pMemOut;
+}
+#else
 void *_recalloc_base( void *pMem, size_t nSize )
 {
 	void *pMemOut = ReallocUnattributed( pMem, nSize );
 	memset(pMemOut, 0, nSize);
 	return pMemOut;
 }
+#endif
 
 void _free_base( void *pMem )
 {
@@ -175,7 +196,11 @@ void * __cdecl _malloc_crt(size_t size)
 
 void * __cdecl _calloc_crt(size_t count, size_t size)
 {
+#if _MSC_VER >= 1900
+	return _calloc_base( count, size );
+#else
 	return _calloc_base( count * size );
+#endif
 }
 
 void * __cdecl _realloc_crt(void *ptr, size_t size)
@@ -185,7 +210,11 @@ void * __cdecl _realloc_crt(void *ptr, size_t size)
 
 void * __cdecl _recalloc_crt(void *ptr, size_t count, size_t size)
 {
+#if _MSC_VER >= 1900
+	return _recalloc_base( ptr, count, size );
+#else
 	return _recalloc_base( ptr, size * count );
+#endif
 }
 
 ALLOC_CALL void * __cdecl _recalloc ( void * memblock, size_t count, size_t size )
@@ -195,7 +224,11 @@ ALLOC_CALL void * __cdecl _recalloc ( void * memblock, size_t count, size_t size
 	return pMem;
 }
 
+#if _MSC_VER >= 1900
+size_t _msize_base( void *pMem ) throw()
+#else
 size_t _msize_base( void *pMem )
+#endif
 {
 	return g_pMemAlloc->GetSize(pMem);
 }
@@ -598,6 +631,7 @@ int _CrtSetDbgFlag( int nNewFlag )
 #define AFNAME(var) __p_ ## var
 #define AFRET(var)  &var
 
+#if _MSC_VER < 1900
 int _crtDbgFlag = _CRTDBG_ALLOC_MEM_DF;
 int* AFNAME(_crtDbgFlag)(void)
 {
@@ -609,6 +643,7 @@ long* AFNAME(_crtBreakAlloc) (void)
 {
 	return AFRET(_crtBreakAlloc);
 }
+#endif
 
 void __cdecl _CrtSetDbgBlockType( void *pMem, int nBlockUse )
 {
@@ -1285,7 +1320,7 @@ SIZE_T WINAPI XMemSize( PVOID pAddress, DWORD dwAllocAttributes )
 #define MAX_MODIFIER_LEN    0   /* max modifier name length - n/a */
 #define MAX_LC_LEN          (MAX_LANG_LEN+MAX_CTRY_LEN+MAX_MODIFIER_LEN+3)
 
-#if _MSC_VER >= 1700 // VS 11
+#if _MSC_VER >= 1700 && _MSC_VER < 1900 // VS 11 through VS 2013. UCRT removed these internals.
 // Copied from C:\Program Files (x86)\Microsoft Visual Studio 11.0\VC\crt\src\mtdll.h
 #ifndef _SETLOC_STRUCT_DEFINED
 struct _is_ctype_compatible {
@@ -1408,7 +1443,7 @@ struct _tiddata {
 
     unsigned long __initDomain;     /* initial domain used by _beginthread[ex] for managed function */
 };
-#else
+#elif _MSC_VER < 1700
 struct _is_ctype_compatible {
         unsigned long id;
         int is_clike;
@@ -1522,6 +1557,7 @@ struct _tiddata {
 };
 #endif
 
+#if _MSC_VER < 1900
 typedef struct _tiddata * _ptiddata;
 
 class _LocaleUpdate
@@ -1564,6 +1600,8 @@ class _LocaleUpdate
         return &localeinfo;
     }
 };
+
+#endif // _MSC_VER < 1900
 
 
 #pragma warning(push)

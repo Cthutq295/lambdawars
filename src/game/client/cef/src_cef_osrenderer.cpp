@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef.h"
 #include "src_cef_osrenderer.h"
 #include "src_cef_browser.h"
@@ -13,6 +15,7 @@
 
 // Cef
 #include "include/base/cef_bind.h"
+#include "include/base/cef_callback.h"
 #include "include/wrapper/cef_closure_task.h"
 
 // NOTE: This has to be the last file included!
@@ -30,7 +33,7 @@ CThreadFastMutex SrcCefOSRRenderer::s_BufferMutex;
 // Purpose:
 //-----------------------------------------------------------------------------
 SrcCefOSRRenderer::SrcCefOSRRenderer( SrcCefBrowser *pBrowser, bool transparent ) 
-	: m_pBrowser(pBrowser), m_bActive(true), m_pTextureBuffer(NULL), m_pPopupBuffer(NULL), 
+	: m_pBrowser(pBrowser), m_bActive(true), m_pTextureBuffer(nullptr), m_pPopupBuffer(nullptr), 
 	m_iWidth(0), m_iHeight(0), m_iPopupWidth(0), m_iPopupHeight(0)
 {
 	m_Cursor = vgui::dc_arrow;
@@ -43,16 +46,16 @@ SrcCefOSRRenderer::SrcCefOSRRenderer( SrcCefBrowser *pBrowser, bool transparent 
 	m_viewRect = m_rootScreenRect;
 
 #ifdef WIN32
-	m_hArrow = LoadCursor (NULL, IDC_ARROW );
-	m_hCross = LoadCursor (NULL, IDC_CROSS );
-	m_hHand = LoadCursor (NULL, IDC_HAND );
-	m_hHelp = LoadCursor (NULL, IDC_HELP );
-	m_hBeam = LoadCursor (NULL, IDC_IBEAM );
-	m_hSizeAll = LoadCursor (NULL, IDC_SIZEALL );
-	m_hSizeNWSE = LoadCursor (NULL, IDC_SIZENWSE ); // dc_sizenwse
-	m_hSizeNESW = LoadCursor (NULL, IDC_SIZENESW ); // dc_sizenesw
-	m_hSizeWE = LoadCursor (NULL, IDC_SIZEWE ); // dc_sizewe
-	m_hSizeNS = LoadCursor (NULL, IDC_SIZENS ); // dc_sizens
+	m_hArrow = LoadCursor (nullptr, IDC_ARROW );
+	m_hCross = LoadCursor (nullptr, IDC_CROSS );
+	m_hHand = LoadCursor (nullptr, IDC_HAND );
+	m_hHelp = LoadCursor (nullptr, IDC_HELP );
+	m_hBeam = LoadCursor (nullptr, IDC_IBEAM );
+	m_hSizeAll = LoadCursor (nullptr, IDC_SIZEALL );
+	m_hSizeNWSE = LoadCursor (nullptr, IDC_SIZENWSE ); // dc_sizenwse
+	m_hSizeNESW = LoadCursor (nullptr, IDC_SIZENESW ); // dc_sizenesw
+	m_hSizeWE = LoadCursor (nullptr, IDC_SIZEWE ); // dc_sizewe
+	m_hSizeNS = LoadCursor (nullptr, IDC_SIZENS ); // dc_sizens
 #endif // WIN32
 }
 
@@ -75,18 +78,18 @@ void SrcCefOSRRenderer::Destroy()
 
 	m_bActive = false;
 
-	if( m_pTextureBuffer != NULL )
+	if( m_pTextureBuffer != nullptr )
 	{
 		free( m_pTextureBuffer );
-		m_pTextureBuffer = NULL;
+		m_pTextureBuffer = nullptr;
 	}
-	if( m_pPopupBuffer != NULL )
+	if( m_pPopupBuffer != nullptr )
 	{
 		free( m_pPopupBuffer );
-		m_pPopupBuffer = NULL;
+		m_pPopupBuffer = nullptr;
 	}
 
-	m_pBrowser = NULL;
+	m_pBrowser = nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -111,20 +114,22 @@ bool SrcCefOSRRenderer::GetRootScreenRect(CefRefPtr<CefBrowser> browser,
 //-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
-bool SrcCefOSRRenderer::GetViewRect(CefRefPtr<CefBrowser> browser,
+void SrcCefOSRRenderer::GetViewRect(CefRefPtr<CefBrowser> browser,
 						CefRect& rect)
 {
 #ifndef USE_MULTITHREADED_MESSAGELOOP
 	Assert( !CefCurrentlyOn(TID_UI) );
 	if( !m_pBrowser || !m_pBrowser->GetPanel() )
-		return false;
+	{
+		rect.Set(0, 0, 0, 0);
+		return;
+	}
 	m_pBrowser->GetPanel()->GetPos( rect.x, rect.y );
 	m_pBrowser->GetPanel()->GetSize( rect.width, rect.height );
 #else
 	Assert( CefCurrentlyOn(TID_UI) );
 	rect = m_viewRect;
 #endif // USE_MULTITHREADED_MESSAGELOOP
-	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -167,10 +172,10 @@ void SrcCefOSRRenderer::OnPopupShow(CefRefPtr<CefBrowser> browser,
 		// Clear the popup rectangle.
 		ClearPopupRects();
 
-		if( m_pPopupBuffer != NULL )
+		if( m_pPopupBuffer != nullptr )
 		{
 			free( m_pPopupBuffer );
-			m_pPopupBuffer = NULL;
+			m_pPopupBuffer = nullptr;
 		}
 
 		browser->GetHost()->Invalidate(PET_VIEW);
@@ -268,10 +273,10 @@ void SrcCefOSRRenderer::OnPaint(CefRefPtr<CefBrowser> browser,
 		// Update image buffer size if needed
 		if( m_iWidth != width || m_iHeight != height )
 		{
-			if( m_pTextureBuffer != NULL )
+			if( m_pTextureBuffer != nullptr )
 			{
 				free( m_pTextureBuffer );
-				m_pTextureBuffer = NULL;
+				m_pTextureBuffer = nullptr;
 			}
 			CefDbgMsg( 1, "Texture buffer size changed from %dh %dw to %dw %dh\n", m_iWidth, m_iHeight, width, height );
 			m_iWidth = width;
@@ -323,10 +328,10 @@ void SrcCefOSRRenderer::OnPaint(CefRefPtr<CefBrowser> browser,
 		// Update image buffer size if needed
 		if( !m_pPopupBuffer || m_iPopupWidth != popup_rect_.width || m_iPopupHeight != popup_rect_.height )
 		{
-			if( m_pPopupBuffer != NULL )
+			if( m_pPopupBuffer != nullptr )
 			{
 				free( m_pPopupBuffer );
-				m_pPopupBuffer = NULL;
+				m_pPopupBuffer = nullptr;
 			}
 			m_iPopupWidth = width;
 			m_iPopupHeight = height;
@@ -350,9 +355,8 @@ void SrcCefOSRRenderer::OnPaint(CefRefPtr<CefBrowser> browser,
 //-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
-void SrcCefOSRRenderer::OnCursorChange(CefRefPtr<CefBrowser> browser,
-                              CefCursorHandle cursor,
-                              CursorType type,
+void SrcCefOSRRenderer::ApplyCursorChange(CefCursorHandle cursor,
+                              cef_cursor_type_t type,
                               const CefCursorInfo& custom_cursor_info)
 {
 	Assert( CefCurrentlyOn(TID_UI) );
@@ -459,7 +463,7 @@ void SrcCefOSRRenderer::UpdateDragCursor(CefRefPtr<CefBrowser> browser,
 //-----------------------------------------------------------------------------
 // Purpose:
 //-----------------------------------------------------------------------------
-void SrcCefOSRRenderer::OnScrollOffsetChanged(CefRefPtr<CefBrowser> browser)
+void SrcCefOSRRenderer::OnScrollOffsetChanged(CefRefPtr<CefBrowser> browser, double x, double y)
 {
 	CefDbgMsg( 2, "#%dCef: SrcCefOSRRenderer OnScrollOffsetChanged called\n", m_pBrowser->GetBrowser()->GetIdentifier() );
 }
@@ -470,8 +474,8 @@ void SrcCefOSRRenderer::OnScrollOffsetChanged(CefRefPtr<CefBrowser> browser)
 void SrcCefOSRRenderer::UpdateRootScreenRect( int x, int y, int wide, int tall )
 {
 	if (!CefCurrentlyOn(TID_UI)) {
-		CefPostTask(TID_UI, 
-			base::Bind(&SrcCefOSRRenderer::UpdateRootScreenRect, this,
+		CefPostTask(TID_UI,
+			base::BindOnce(&SrcCefOSRRenderer::UpdateRootScreenRect, CefRefPtr<SrcCefOSRRenderer>(this),
 			x, y, wide, tall));
 		return;
 	}
@@ -488,8 +492,8 @@ void SrcCefOSRRenderer::UpdateRootScreenRect( int x, int y, int wide, int tall )
 void SrcCefOSRRenderer::UpdateViewRect( int x, int y, int wide, int tall )
 {
 	if (!CefCurrentlyOn(TID_UI)) {
-		CefPostTask(TID_UI, 
-			base::Bind(&SrcCefOSRRenderer::UpdateViewRect, this,
+		CefPostTask(TID_UI,
+			base::BindOnce(&SrcCefOSRRenderer::UpdateViewRect, CefRefPtr<SrcCefOSRRenderer>(this),
 			x, y, wide, tall));
 		return;
 	}

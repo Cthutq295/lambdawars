@@ -275,6 +275,11 @@ void C_SmokeTrail::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *pArgs
 //-----------------------------------------------------------------------------
 void C_SmokeTrail::Update( float fTimeDelta )
 {
+#ifdef HL2WARS_DLL
+	if ( IsDormant() || !FOWShouldShow() )
+		return;
+#endif
+
 	if ( !m_pSmokeEmitter )
 		return;
 
@@ -654,6 +659,11 @@ void C_RocketTrail::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *pArg
 //-----------------------------------------------------------------------------
 void C_RocketTrail::Update( float fTimeDelta )
 {
+#ifdef HL2WARS_DLL
+	if ( IsDormant() || !FOWShouldShow() )
+		return;
+#endif
+
 	if ( !m_pRocketEmitter )
 		return;
 
@@ -1314,6 +1324,11 @@ void C_SporeTrail::AddParticles( void )
 //-----------------------------------------------------------------------------
 void C_SporeTrail::Update( float fTimeDelta )
 {
+#ifdef HL2WARS_DLL
+	if ( IsDormant() || !FOWShouldShow() )
+		return;
+#endif
+
 	if ( m_pParticleMgr == NULL )
 		return;
 
@@ -1482,6 +1497,11 @@ void C_FireTrail::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *pArgs 
 //-----------------------------------------------------------------------------
 void C_FireTrail::Update( float fTimeDelta )
 {
+#ifdef HL2WARS_DLL
+	if ( IsDormant() || !FOWShouldShow() )
+		return;
+#endif
+
 	if ( !m_pTrailEmitter )
 		return;
 
@@ -1751,6 +1771,11 @@ void C_DustTrail::Start( CParticleMgr *pParticleMgr, IPrototypeArgAccess *pArgs 
 //-----------------------------------------------------------------------------
 void C_DustTrail::Update( float fTimeDelta )
 {
+#ifdef HL2WARS_DLL
+	if ( IsDormant() || !FOWShouldShow() )
+		return;
+#endif
+
 	if ( !m_pDustEmitter )
 		return;
 

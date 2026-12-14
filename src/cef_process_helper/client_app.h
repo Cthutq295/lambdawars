@@ -27,12 +27,13 @@ public:
 
 	// Messages from/to main process
 	virtual bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+										CefRefPtr<CefFrame> frame,
 										CefProcessId source_process,
 										CefRefPtr<CefProcessMessage> message);
 
 
 	// Browser
-	virtual void OnBrowserCreated(CefRefPtr<CefBrowser> browser);
+	virtual void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra_info);
 
 	virtual void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser);
 

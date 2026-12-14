@@ -6,6 +6,7 @@
 #include "__convenience.pypp.hpp"
 #include "__call_policies.pypp.hpp"
 #include "cbase.h"
+#include "responserules/response_types.h" // CriteriaSet complete for boost::python::type_id (MSVC 2015+)
 #include "npcevent.h"
 #include "srcpy_entities.h"
 #include "bone_setup.h"

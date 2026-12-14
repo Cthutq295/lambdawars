@@ -608,6 +608,10 @@ void CGib::Spawn( const char *szGibModel )
 	m_material = matNone;
 	m_cBloodDecals = 5;// how many blood decals this gib can place (1 per bounce until none remain). 
 
+#ifdef HL2WARS_DLL
+	AddFOWFlags( FOWFLAG_HIDDEN | FOWFLAG_NOTRANSMIT );
+#endif
+
 }
 
 
@@ -660,6 +664,9 @@ void CRagGib::Spawn( const char *szModel, const Vector &vecOrigin, const Vector 
 	SetModel( szModel );
 	UTIL_SetSize(this, vec3_origin, vec3_origin);
 	UTIL_SetOrigin( this, vecOrigin );
+#ifdef HL2WARS_DLL
+	AddFOWFlags( FOWFLAG_HIDDEN | FOWFLAG_NOTRANSMIT );
+#endif
 	if ( !BecomeRagdollOnClient( vecForce ) )
 	{
 		AddSolidFlags( FSOLID_NOT_STANDABLE );

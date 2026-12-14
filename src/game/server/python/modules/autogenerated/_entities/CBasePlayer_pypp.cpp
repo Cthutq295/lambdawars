@@ -14,6 +14,7 @@
 #include "modelentities.h"
 #include "basetoggle.h"
 #include "triggers.h"
+#include "env_tonemap_controller.h"
 #include "AI_Criteria.h"
 #include "saverestore.h"
 #include "saverestoretypes.h"

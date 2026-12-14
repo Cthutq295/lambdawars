@@ -11,9 +11,9 @@
 #pragma once
 #endif
 
-#include <recast/Recast.h>
-#include "detour/DetourNavMeshQuery.h"
-#include "detourtilecache/DetourTileCache.h"
+#include "Recast.h"
+#include "DetourNavMeshQuery.h"
+#include "DetourTileCache.h"
 
 class UnitBaseWaypoint;
 class CMapMesh;

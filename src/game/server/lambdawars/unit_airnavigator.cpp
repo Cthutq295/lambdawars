@@ -48,17 +48,27 @@ void UnitBaseAirNavigator::Update( UnitAirMoveCommand &MoveCommand )
 	{
 		bool bCurTargetIsGoal = (GetPath()->m_iGoalType == GOALTYPE_TARGETENT || GetPath()->m_iGoalType == GOALTYPE_TARGETENT_INRANGE) && GetPath()->CurWaypointIsGoal();
 
-		float fTargetZ = GetPath()->GetCurWaypoint()->GetPos().z + (-GetOuter()->CollisionProp()->OBBMins().z);
+		float fCurrentZ = GetAbsOrigin().z;
+		float fTargetZ = GetPath()->GetCurWaypoint()->GetPos().z;
 		if( m_LastGoalStatus == CHS_CLIMBDEST || !bCurTargetIsGoal )
-			fTargetZ += m_fDesiredHeight;
+		{
+			fTargetZ += (-GetOuter()->CollisionProp()->OBBMins().z) + m_fDesiredHeight;
+		}
+		else
+		{
+			// Goal position is already target's WorldSpaceCenter()/EyePosition(), so compare in center space
+			// without adding -OBBMins().z (which caused mutual-follow air units to push each other upward).
+			fCurrentZ = GetOuter()->WorldSpaceCenter().z;
+		}
 
 		if( m_LastGoalStatus == CHS_CLIMBDEST || bCurTargetIsGoal )
 		{
-			if( fTargetZ > GetAbsOrigin().z )
+			float fHeightEpsilon = (m_LastGoalStatus == CHS_CLIMBDEST) ? 0.0f : 4.0f;
+			if( fTargetZ > fCurrentZ + fHeightEpsilon )
 			{
 				// Calculate needed up movement
 				MoveCommand.upmove = Max( -MoveCommand.maxspeed, Min(
-					(fTargetZ - GetAbsOrigin().z) / MoveCommand.interval,
+					(fTargetZ - fCurrentZ) / MoveCommand.interval,
 					MoveCommand.maxspeed
 				) );
 
@@ -66,13 +76,8 @@ void UnitBaseAirNavigator::Update( UnitAirMoveCommand &MoveCommand )
 				if( m_LastGoalStatus == CHS_CLIMBDEST )
 					MoveCommand.forwardmove = MoveCommand.sidemove = 0.0f;
 			}
-			else if( fTargetZ > GetAbsOrigin().z && bIsAtMinDesiredHeight )
-			{
-				// Avoid going down again
-				MoveCommand.upmove = 1.0f;
-			}
 		}
-		else if( fTargetZ > GetAbsOrigin().z && bIsAtMinDesiredHeight )
+		else if( fTargetZ > fCurrentZ && bIsAtMinDesiredHeight )
 		{
 			// Avoid going down again to prevent navigation issues
 			MoveCommand.upmove = 1.0f;

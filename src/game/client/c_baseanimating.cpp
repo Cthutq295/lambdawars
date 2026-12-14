@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright ï¿½ 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -2609,6 +2609,14 @@ ConVar cl_warn_thread_contested_bone_setup("cl_warn_thread_contested_bone_setup"
 ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", "1", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 //ConVar cl_threaded_bone_setup("cl_threaded_bone_setup", ( IsX360() ) ? "1" : "0", 0, "Enable parallel processing of C_BaseAnimating::SetupBones()" );
 
+#ifdef HL2WARS_DLL
+// Large armies can exhaust MaterialSystem render data / crash in studiorender.
+// Fall back to serial bone setup above a safety threshold instead of threading.
+ConVar cl_unit_bonesetup_force_serial( "cl_unit_bonesetup_force_serial", "48", FCVAR_ARCHIVE,
+	"If more than this many entities need bone setup, run serial instead of threaded (0 = never force)." );
+
+#endif // HL2WARS_DLL
+
 //-----------------------------------------------------------------------------
 // Purpose: Do the default sequence blending rules as done in HL1
 //-----------------------------------------------------------------------------
@@ -2737,7 +2745,17 @@ void C_BaseAnimating::ThreadedBoneSetup()
 			nCount = g_PreviousBoneSetups.Count();
 
 			g_bInThreadedBoneSetup = true;
-			if ( cl_threaded_bone_setup.GetInt() == 1 )
+			bool bUseThreaded = ( cl_threaded_bone_setup.GetInt() == 1 );
+#ifdef HL2WARS_DLL
+			// Mass simultaneous unit animation has crashed in studiorender under
+			// parallel bone setup; fall back to serial above the safety threshold.
+			const int nForceSerial = cl_unit_bonesetup_force_serial.GetInt();
+			if ( nForceSerial > 0 && nCount > nForceSerial )
+			{
+				bUseThreaded = false;
+			}
+#endif // HL2WARS_DLL
+			if ( bUseThreaded )
 			{
 				CParallelProcessor<C_BaseAnimating *, CFuncJobItemProcessor<C_BaseAnimating *>, 2 > processor;
 				processor.m_ItemProcessor.Init( &SetupBonesOnBaseAnimating, &PreThreadedBoneSetup, &PostThreadedBoneSetup );
@@ -3606,7 +3624,11 @@ int C_BaseAnimating::InternalDrawModel( int flags, const RenderableInstance_t &i
 			}
 		}
 
-		DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		// A null bone array is what studiorender SSE-loads and AVs on under huge armies.
+		if ( pBoneToWorld )
+		{
+			DoInternalDrawModel( pInfo, ( bMarkAsDrawn && ( pInfo->flags & STUDIO_RENDER ) ) ? &state : NULL, pBoneToWorld );
+		}
 	}
 
 	if ( bUsingStencil )

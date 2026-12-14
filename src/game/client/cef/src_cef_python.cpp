@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_python.h"
 #ifdef ENABLE_PYTHON
 #include "srcpy.h"
@@ -146,7 +148,7 @@ CefRefPtr<CefListValue> PyToCefValueList( boost::python::object l )
 	for( boost::python::ssize_t i = 0; i < length; i++ )
 	{
 		boost::python::object value = iterator.attr( PY_NEXT_METHODNAME )();
-		PySingleToCefValueList( value, result, i );
+		PySingleToCefValueList( value, result.get(), i );
 	}
 
 	return result;
@@ -237,7 +239,7 @@ CefRefPtr<CefDictionaryValue> PyToCefDictionaryValue( boost::python::object d )
 
 		boost::python::object valuetype = fntype( value );
 
-		CefString cefkey = boost::python::extract< const char * >( boost::python::str( item[0] ) );
+		CefString cefkey( static_cast<const char *>( boost::python::extract< const char * >( boost::python::str( item[0] ) ) ) );
 
 		if( value == boost::python::object() )
 		{

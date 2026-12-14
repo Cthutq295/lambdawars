@@ -4,7 +4,9 @@
 //
 //=============================================================================//
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_browser.h"
 #include "src_cef.h"
 #include "src_cef_js.h"
@@ -54,7 +56,7 @@ static void OpenURL( const char *url )
 //-----------------------------------------------------------------------------
 CefClientHandler::CefClientHandler( SrcCefBrowser *pSrcBrowser, SrcCefNavigationType navigationbehavior, const char *pDebugName ) : 
 	m_BrowserId(0), m_pSrcBrowser( pSrcBrowser ), m_NavigationBehavior(navigationbehavior), m_DebugName(pDebugName),
-	m_OSRHandler( NULL ), m_bInitialized(false), m_fLastPingTime(-1)
+	m_OSRHandler(nullptr), m_bInitialized(false), m_fLastPingTime(-1)
 {
 }
 
@@ -74,7 +76,7 @@ void CefClientHandler::Destroy()
 	{
 		GetBrowser()->GetHost()->CloseBrowser( true );
 	}
-	m_pSrcBrowser = NULL;
+	m_pSrcBrowser = nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -91,13 +93,14 @@ bool CefClientHandler::DoClose(CefRefPtr<CefBrowser> browser)
 void CefClientHandler::OnBeforeClose(CefRefPtr<CefBrowser> browser)
 {
 	Assert( CefCurrentlyOn(TID_UI) );
-	m_Browser = NULL;
+	m_Browser = nullptr;
 }
 
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 bool CefClientHandler::OnProcessMessageReceived(	CefRefPtr<CefBrowser> browser,
+								CefRefPtr<CefFrame> frame,
 								CefProcessId source_process,
 								CefRefPtr<CefProcessMessage> message )
 {
@@ -115,7 +118,7 @@ bool CefClientHandler::OnProcessMessageReceived(	CefRefPtr<CefBrowser> browser,
 	{
 		CefRefPtr<CefListValue> args = message->GetArgumentList();
 #ifdef USE_MULTITHREADED_MESSAGELOOP
-		AddMessage( MT_METHODCALL, NULL, args->Copy() );
+		AddMessage( MT_METHODCALL, nullptr, args->Copy() );
 #else
 		CefString identifier = args->GetString( 0 );
 		CefRefPtr<CefListValue> methodargs = args->GetList( 1 );
@@ -135,7 +138,7 @@ bool CefClientHandler::OnProcessMessageReceived(	CefRefPtr<CefBrowser> browser,
 	else if( message->GetName() == "oncontextcreated" )
 	{
 #ifdef USE_MULTITHREADED_MESSAGELOOP
-		AddMessage( MT_CONTEXTCREATED, NULL, NULL );
+		AddMessage( MT_CONTEXTCREATED, nullptr, nullptr );
 #else
 		m_pSrcBrowser->OnContextCreated();
 #endif // USE_MULTITHREADED_MESSAGELOOP
@@ -177,6 +180,7 @@ void CefClientHandler::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser,
 // Purpose: 
 //-----------------------------------------------------------------------------
 bool CefClientHandler::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+							cef_log_severity_t level,
 							const CefString& message,
 							const CefString& source,
 							int line)
@@ -188,10 +192,28 @@ bool CefClientHandler::OnConsoleMessage(CefRefPtr<CefBrowser> browser,
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void CefClientHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
-									TerminationStatus status)
+bool CefClientHandler::OnCursorChange(CefRefPtr<CefBrowser> browser,
+							CefCursorHandle cursor,
+							cef_cursor_type_t type,
+							const CefCursorInfo& custom_cursor_info)
 {
-	Warning("Browser %d render process crashed with status code %d!\n", browser->GetIdentifier(), status);
+	if( GetOSRHandler().get() )
+	{
+		GetOSRHandler()->ApplyCursorChange( cursor, type, custom_cursor_info );
+		return true;
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
+void CefClientHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
+									TerminationStatus status,
+									int error_code,
+									const CefString& error_string)
+{
+	Warning("Browser %d render process crashed with status code %d (%d %ls)!\n", browser->GetIdentifier(), status, error_code, error_string.c_str());
 }
 
 //-----------------------------------------------------------------------------
@@ -218,7 +240,7 @@ void CefClientHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser)
 	m_pSrcBrowser->Ping();
 
 #ifdef USE_MULTITHREADED_MESSAGELOOP
-	AddMessage( MT_AFTERCREATED, NULL, NULL );
+	AddMessage( MT_AFTERCREATED, nullptr, nullptr );
 #else
 	m_pSrcBrowser->OnAfterCreated();
 #endif // USE_MULTITHREADED_MESSAGELOOP
@@ -227,7 +249,7 @@ void CefClientHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser)
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void CefClientHandler::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame)
+void CefClientHandler::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type)
 {
 	if( !m_pSrcBrowser )
 		return;
@@ -236,7 +258,7 @@ void CefClientHandler::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefF
 		DevMsg( "#%d %s: SrcCefBrowser::OnLoadStart\n", browser->GetIdentifier(), m_DebugName.ToString().c_str() );
 
 #ifdef USE_MULTITHREADED_MESSAGELOOP
-	AddMessage( MT_LOADSTART, frame, NULL );
+	AddMessage( MT_LOADSTART, frame, nullptr );
 #else
 	m_pSrcBrowser->OnLoadStart( frame );
 #endif // USE_MULTITHREADED_MESSAGELOOP
@@ -277,7 +299,7 @@ void CefClientHandler::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefF
 #else
 	if( !m_pSrcBrowser )
 		return;
-	m_pSrcBrowser->OnLoadError( frame, errorCode, errorText.c_str(), failedUrl.c_str() );
+	m_pSrcBrowser->OnLoadError( frame, errorCode, errorText, failedUrl );
 #endif // 0
 }
 
@@ -294,7 +316,7 @@ void CefClientHandler::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
 	data->SetBool( 0, isLoading );
 	data->SetBool( 1, canGoBack );
 	data->SetBool( 2, canGoForward );
-	AddMessage( MT_LOADINGSTATECHANGE, NULL, data );
+	AddMessage( MT_LOADINGSTATECHANGE, nullptr, data );
 #else
 	if( !m_pSrcBrowser )
 		return;
@@ -309,6 +331,7 @@ void CefClientHandler::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
 bool CefClientHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
 							CefRefPtr<CefFrame> frame,
 							CefRefPtr<CefRequest> request,
+							bool user_gesture,
 							bool is_redirect)
 {
 	Assert( CefCurrentlyOn(TID_UI) );
@@ -347,7 +370,7 @@ bool CefClientHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
 #ifdef USE_MULTITHREADED_MESSAGELOOP
 			CefRefPtr<CefListValue> data = CefListValue::Create();
 			data->SetString( 0, request->GetURL() );
-			AddMessage( MT_OPENURL, NULL, data );
+			AddMessage( MT_OPENURL, nullptr, data );
 #else
 			OpenURL( request->GetURL().ToString().c_str() );
 #endif // USE_MULTITHREADED_MESSAGELOOP
@@ -363,15 +386,6 @@ bool CefClientHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
 	return bDenyNavigation;
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-//-----------------------------------------------------------------------------
-void CefClientHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser,
-								CefRefPtr<CefFrame> frame,
-								const CefString& old_url,
-								CefString& new_url)
-{
-}
 
 #ifdef USE_MULTITHREADED_MESSAGELOOP
 //-----------------------------------------------------------------------------
@@ -414,7 +428,7 @@ void CefClientHandler::ProcessMessages()
 			m_pSrcBrowser->OnLoadEnd( data.frame, data.data->GetInt( 0 ) );
 			break;
 		case MT_LOADERROR:
-			m_pSrcBrowser->OnLoadError( data.frame, data.data->GetInt( 0 ), data.data->GetString( 1 ).c_str(), data.data->GetString( 2 ).c_str() );
+			m_pSrcBrowser->OnLoadError( data.frame, data.data->GetInt( 0 ), data.data->GetString( 1 ), data.data->GetString( 2 ) );
 			break;
 		case MT_LOADINGSTATECHANGE:
 			m_pSrcBrowser->OnLoadingStateChange( data.data->GetBool( 0 ), data.data->GetBool( 1 ), data.data->GetBool( 2 ) );
@@ -456,6 +470,7 @@ class CefClientDevToolsHandler : public CefClient, CefDisplayHandler
 {
 public:
 	virtual bool OnConsoleMessage(CefRefPtr<CefBrowser> browser,
+								cef_log_severity_t level,
 								const CefString& message,
 								const CefString& source,
 								int line)
@@ -473,14 +488,14 @@ private:
 // Purpose: Cef browser
 //-----------------------------------------------------------------------------
 SrcCefBrowser::SrcCefBrowser( const char *name, const char *pURL, int renderFrameRate, int wide, int tall, SrcCefNavigationType navigationbehavior ) : 
-	m_bPerformLayout(true), m_bVisible(false), m_pPanel(NULL),
-	m_bGameInputEnabled(false), m_bUseMouseCapture(false), m_bPassMouseTruIfAlphaZero(false), m_bHasFocus(false), m_CefClientHandler(NULL),
+	m_bPerformLayout(true), m_bVisible(false), m_pPanel(nullptr),
+	m_bGameInputEnabled(false), m_bUseMouseCapture(false), m_bPassMouseTruIfAlphaZero(false), m_bHasFocus(false), m_CefClientHandler(nullptr),
 	m_fLastTriedPingTime(-1), m_bInitializePingSuccessful(false), m_bWasHidden(false), m_bIgnoreTabKey(false), m_fLastLoadStartTime(0)
 {
 	m_Name = name ? name : "UnknownCefBrowser";
 
 	// Create panel and texture generator
-	m_pPanel = new SrcCefVGUIPanel( name, this, NULL );
+	m_pPanel = new SrcCefVGUIPanel( name, this, nullptr );
 
 	// Have the option to set the initial width and tall here, so CreateBrowser gets the correct view rectangle
 	if( wide > 0 && tall > 0 )
@@ -507,7 +522,6 @@ SrcCefBrowser::SrcCefBrowser( const char *name, const char *pURL, int renderFram
 	
 	// Browser settings
     CefBrowserSettings settings;
-	settings.web_security = STATE_DISABLED;
 	settings.windowless_frame_rate = renderFrameRate;
 	CefString(&settings.default_encoding) = CefString( "UTF-8" );
 
@@ -516,7 +530,7 @@ SrcCefBrowser::SrcCefBrowser( const char *name, const char *pURL, int renderFram
 		DevMsg( "%s: CefBrowserHost::CreateBrowser\n", m_Name.c_str() );
 	
 	m_fBrowserCreateTime = Plat_FloatTime();
-	if( !CefBrowserHost::CreateBrowser( info, m_CefClientHandler, m_URL, settings, NULL ) )
+	if( !CefBrowserHost::CreateBrowser( info, m_CefClientHandler, m_URL, settings, nullptr, nullptr ) )
 	{
 		Warning(" Failed to create CEF browser %s\n", name );
 		return;
@@ -550,7 +564,7 @@ void SrcCefBrowser::Destroy( void )
 	{
 
 		delete m_pPanel;
-		m_pPanel = NULL;
+		m_pPanel = nullptr;
 	}
 
 	// Close browser
@@ -559,10 +573,10 @@ void SrcCefBrowser::Destroy( void )
 		OnDestroy();
 
 		if( g_debug_cef.GetBool() )
-			DevMsg( "#%d %s: SrcCefBrowser::Destroy\n", GetBrowser() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
+			DevMsg( "#%d %s: SrcCefBrowser::Destroy\n", GetBrowser().get() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
 
 		m_CefClientHandler->Destroy();
-		m_CefClientHandler = NULL;
+		m_CefClientHandler = nullptr;
 	}
 }
 
@@ -587,7 +601,7 @@ vgui::VPANEL SrcCefBrowser::GetVPanel()
 //-----------------------------------------------------------------------------
 CefRefPtr<SrcCefOSRRenderer> SrcCefBrowser::GetOSRHandler()
 {
-	return m_CefClientHandler ? m_CefClientHandler->GetOSRHandler() : NULL;
+	return m_CefClientHandler.get() ? m_CefClientHandler->GetOSRHandler() : nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -595,7 +609,7 @@ CefRefPtr<SrcCefOSRRenderer> SrcCefBrowser::GetOSRHandler()
 //-----------------------------------------------------------------------------
 CefRefPtr<CefBrowser> SrcCefBrowser::GetBrowser()
 {
-	return m_CefClientHandler ? m_CefClientHandler->GetBrowser() : NULL;
+	return m_CefClientHandler.get() ? m_CefClientHandler->GetBrowser() : nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -660,7 +674,7 @@ void SrcCefBrowser::Think( void )
 		{
 			m_bInitializePingSuccessful = true;
 			if( g_debug_cef.GetBool() )
-				DevMsg( "#%d %s: Browser creation time: %f\n", GetBrowser() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str(), Plat_FloatTime() - m_fBrowserCreateTime );
+				DevMsg( "#%d %s: Browser creation time: %f\n", GetBrowser().get() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str(), Plat_FloatTime() - m_fBrowserCreateTime );
 		}
 	}
 
@@ -671,7 +685,7 @@ void SrcCefBrowser::Think( void )
 		if( !m_bHasFocus )
 		{
 			m_bHasFocus = true;
-			GetBrowser()->GetHost()->SendFocusEvent(m_bHasFocus);
+			GetBrowser()->GetHost()->SetFocus(m_bHasFocus);
 		}
 	}
 	else
@@ -679,7 +693,7 @@ void SrcCefBrowser::Think( void )
 		if( m_bHasFocus )
 		{
 			m_bHasFocus = false;
-			GetBrowser()->GetHost()->SendFocusEvent(m_bHasFocus);
+			GetBrowser()->GetHost()->SetFocus(m_bHasFocus);
 		}
 	}
 
@@ -738,7 +752,7 @@ void SrcCefBrowser::OnLoadEnd( CefRefPtr<CefFrame> frame, int httpStatusCode )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void SrcCefBrowser::OnLoadError( CefRefPtr<CefFrame> frame, int errorCode, const wchar_t *errorText, const wchar_t *failedUrl )
+void SrcCefBrowser::OnLoadError( CefRefPtr<CefFrame> frame, int errorCode, const CefString& errorText, const CefString& failedUrl )
 {
 #ifdef ENABLE_PYTHON
 	if( !SrcPySystem()->IsPythonRunning() )
@@ -746,20 +760,26 @@ void SrcCefBrowser::OnLoadError( CefRefPtr<CefFrame> frame, int errorCode, const
 
 	try
 	{
-		// Convert error texts to Python unicode objects
+		// Convert error texts to Python unicode objects (CefString is UTF-16).
 		boost::python::object pyErrorText;
-		if( errorText )
 		{
-			PyObject* pPyErrorText = PyUnicode_FromWideChar( errorText, wcslen(errorText) );
-			if( pPyErrorText )
-				pyErrorText = boost::python::object( boost::python::handle<>( pPyErrorText ) );
+			std::wstring wErrorText = errorText.ToWString();
+			if( !wErrorText.empty() )
+			{
+				PyObject* pPyErrorText = PyUnicode_FromWideChar( wErrorText.c_str(), (Py_ssize_t)wErrorText.length() );
+				if( pPyErrorText )
+					pyErrorText = boost::python::object( boost::python::handle<>( pPyErrorText ) );
+			}
 		}
 		boost::python::object pyFailedURL;
-		if( failedUrl )
 		{
-			PyObject* pPyFailedURL = PyUnicode_FromWideChar( failedUrl, wcslen(failedUrl) );
-			if( pPyFailedURL )
-				pyFailedURL = boost::python::object( boost::python::handle<>( pPyFailedURL ) );
+			std::wstring wFailedURL = failedUrl.ToWString();
+			if( !wFailedURL.empty() )
+			{
+				PyObject* pPyFailedURL = PyUnicode_FromWideChar( wFailedURL.c_str(), (Py_ssize_t)wFailedURL.length() );
+				if( pPyFailedURL )
+					pyFailedURL = boost::python::object( boost::python::handle<>( pPyFailedURL ) );
+			}
 		}
 
 		PyOnLoadError( boost::python::object( PyCefFrame( frame ) ), errorCode, pyErrorText, pyFailedURL );
@@ -875,7 +895,7 @@ void SrcCefBrowser::SetMouseInputEnabled( bool state )
 {
 	if( !IsValid() )
 	{
-		Warning( "#%d %s: SrcCefBrowser::SetMouseInputEnabled: browser not valid yet!\n", GetBrowser() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
+		Warning( "#%d %s: SrcCefBrowser::SetMouseInputEnabled: browser not valid yet!\n", GetBrowser().get() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
 		return;
 	}
 
@@ -889,7 +909,7 @@ void SrcCefBrowser::SetKeyBoardInputEnabled( bool state )
 {
 	if( !IsValid() )
 	{
-		Warning( "#%d %s: SrcCefBrowser::SetKeyBoardInputEnabled: browser not valid yet!\n", GetBrowser() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
+		Warning( "#%d %s: SrcCefBrowser::SetKeyBoardInputEnabled: browser not valid yet!\n", GetBrowser().get() ? GetBrowser()->GetIdentifier() : -1, m_Name.c_str() );
 		return;
 	}
 
@@ -1015,7 +1035,7 @@ void SrcCefBrowser::Focus()
 {
 	if( !IsValid() )
 		return;
-	m_CefClientHandler->GetBrowser()->GetHost()->SendFocusEvent( true );
+	m_CefClientHandler->GetBrowser()->GetHost()->SetFocus( true );
 }
 
 //-----------------------------------------------------------------------------
@@ -1025,7 +1045,7 @@ void SrcCefBrowser::Unfocus()
 {
 	if( !IsValid() )
 		return;
-	m_CefClientHandler->GetBrowser()->GetHost()->SendFocusEvent( false );
+	m_CefClientHandler->GetBrowser()->GetHost()->SetFocus( false );
 }
 
 //-----------------------------------------------------------------------------
@@ -1092,7 +1112,7 @@ void SrcCefBrowser::ExecuteJavaScript( const char *code, const char *script_url,
 CefRefPtr<JSObject> SrcCefBrowser::ExecuteJavaScriptWithResult( const char *code, const char *script_url, int start_line )
 {
 	if( !IsValid() )
-		return NULL;
+		return nullptr;
 
 	CefRefPtr<JSObject> jsObject = new JSObject();
 
@@ -1101,7 +1121,7 @@ CefRefPtr<JSObject> SrcCefBrowser::ExecuteJavaScriptWithResult( const char *code
 	CefRefPtr<CefListValue> args = message->GetArgumentList();
 	args->SetString( 0, jsObject->GetIdentifier() );
 	args->SetString( 1, code );
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 	return jsObject;
 }
 
@@ -1111,7 +1131,7 @@ CefRefPtr<JSObject> SrcCefBrowser::ExecuteJavaScriptWithResult( const char *code
 CefRefPtr<JSObject> SrcCefBrowser::CreateGlobalObject( const char *name )
 {
 	if( !IsValid() )
-		return NULL;
+		return nullptr;
 
 	CefRefPtr<JSObject> jsObject = new JSObject( name );
 
@@ -1120,7 +1140,7 @@ CefRefPtr<JSObject> SrcCefBrowser::CreateGlobalObject( const char *name )
 	CefRefPtr<CefListValue> args = message->GetArgumentList();
 	args->SetString( 0, jsObject->GetIdentifier() );
 	args->SetString( 1, name );
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 	return jsObject;
 }
 
@@ -1130,7 +1150,7 @@ CefRefPtr<JSObject> SrcCefBrowser::CreateGlobalObject( const char *name )
 CefRefPtr<JSObject> SrcCefBrowser::CreateFunction( const char *name, CefRefPtr<JSObject> object, bool bHasCallback )
 {
 	if( !IsValid() )
-		return NULL;
+		return nullptr;
 
 	CefRefPtr<JSObject> jsObject = new JSObject( name );
 
@@ -1143,7 +1163,7 @@ CefRefPtr<JSObject> SrcCefBrowser::CreateFunction( const char *name, CefRefPtr<J
 		args->SetString( 2, object->GetIdentifier() );
 	else
 		args->SetNull( 2 );
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 	return jsObject;
 }
 
@@ -1167,7 +1187,7 @@ void SrcCefBrowser::SendCallback( int *pCallbackID, CefRefPtr<CefListValue> meth
 	args->SetInt( 0, *pCallbackID );
 	args->SetList( 1, methodargs );
 
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 }
 
 //-----------------------------------------------------------------------------
@@ -1185,7 +1205,7 @@ void SrcCefBrowser::Invoke( CefRefPtr<JSObject> object, const char *methodname, 
 	args->SetString( 1, methodname );
 	args->SetList( 2, methodargs );
 
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 }
 
 //-----------------------------------------------------------------------------
@@ -1194,7 +1214,7 @@ void SrcCefBrowser::Invoke( CefRefPtr<JSObject> object, const char *methodname, 
 CefRefPtr<JSObject> SrcCefBrowser::InvokeWithResult( CefRefPtr<JSObject> object, const char *methodname,  CefRefPtr<CefListValue> methodargs )
 {
 	if( !IsValid() )
-		return NULL;
+		return nullptr;
 
 	CefRefPtr<JSObject> jsResultObject = new JSObject();
 
@@ -1206,7 +1226,7 @@ CefRefPtr<JSObject> SrcCefBrowser::InvokeWithResult( CefRefPtr<JSObject> object,
 	args->SetString( 2, methodname );
 	args->SetList( 3, methodargs );
 
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 
 	return jsResultObject;
 }
@@ -1307,7 +1327,7 @@ void SrcCefBrowser::PyInvoke( PyJSObject *object, const char *methodname, boost:
 	if( !methodname )
 		return;
 
-	Invoke( object ? object->GetJSObject() : NULL, methodname, PyToCefValueList( methodargs ) );
+	Invoke( object ? object->GetJSObject() : nullptr, methodname, PyToCefValueList( methodargs ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -1321,7 +1341,7 @@ boost::python::object SrcCefBrowser::PyInvokeWithResult( PyJSObject *object, con
 	if( !methodname )
 		return boost::python::object();
 
-	CefRefPtr<JSObject> jsObject = InvokeWithResult( object ? object->GetJSObject() : NULL, methodname, PyToCefValueList( methodargs ) );
+	CefRefPtr<JSObject> jsObject = InvokeWithResult( object ? object->GetJSObject() : nullptr, methodname, PyToCefValueList( methodargs ) );
 	if( !jsObject )
 		return boost::python::object();
 
@@ -1346,7 +1366,7 @@ void SrcCefBrowser::PyObjectSetAttr( PyJSObject *object, const char *attrname, b
 	args->SetString( 1, attrname );
 	args->SetString( 1, attrname );
 
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 }
 
 //-----------------------------------------------------------------------------
@@ -1369,7 +1389,7 @@ boost::python::object SrcCefBrowser::PyObjectGetAttr( PyJSObject *object, const 
 	args->SetString( 1, attrname );
 	args->SetString( 2, jsResultObject->GetIdentifier() );
 
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 
 	return boost::python::object( PyJSObject( jsResultObject ) );
 }
@@ -1405,7 +1425,7 @@ void SrcCefBrowser::Ping()
 	CefRefPtr<CefListValue> args = message->GetArgumentList();
 	CefRefPtr<CefListValue> val = CefListValue::Create();
 	args->SetList(0, val);
-	GetBrowser()->SendProcessMessage(PID_RENDERER, message);
+	GetBrowser()->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
 
 	m_fLastTriedPingTime = Plat_FloatTime();
 

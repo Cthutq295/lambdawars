@@ -240,3 +240,5 @@ src/vice3
 # Steamworks SDK headers may not be redistributed, see src/public/steamworks_ugc/README.md
 /src/public/steamworks_ugc/*
 !/src/public/steamworks_ugc/README.md
+
+.idea/

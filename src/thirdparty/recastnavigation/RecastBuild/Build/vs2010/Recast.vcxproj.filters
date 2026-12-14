@@ -32,6 +32,9 @@
     <ClCompile Include="..\..\..\Recast\Source\RecastArea.cpp">
       <Filter>Recast\Source</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\Recast\Source\RecastAssert.cpp">
+      <Filter>Recast\Source</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\Recast\Source\RecastContour.cpp">
       <Filter>Recast\Source</Filter>
     </ClCompile>

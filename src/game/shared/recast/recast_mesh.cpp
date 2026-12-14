@@ -29,9 +29,9 @@
 #include "recast/recast_tilecache_helpers.h"
 #include "recast/recast_common.h"
 
-#include "detour/DetourNavMesh.h"
-#include "detour/DetourNavMeshBuilder.h"
-#include "detour/DetourCommon.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourCommon.h"
 
 #ifndef CLIENT_DLL
 #include "unit_navigator.h"
@@ -909,7 +909,7 @@ UnitBaseWaypoint * CRecastMesh::FindPath( const Vector &vStart, const Vector &vE
 
 	bool bHasTargetAndIsObstacle = pTarget && pTarget->GetNavObstacleRef() != NAV_OBSTACLE_INVALID_INDEX;
 
-	status = ComputeAdjustedStartAndEnd( m_navQuery, spos, epos, startRef, endRef, fBeneathLimit, bHasTargetAndIsObstacle, pTarget != NULL, pStartTestPos );
+	status = ComputeAdjustedStartAndEnd(m_navQuery, spos, epos, startRef, endRef, fBeneathLimit, bHasTargetAndIsObstacle, false, pStartTestPos);
 	if( !dtStatusSucceed( status ) )
 	{
 		return NULL;

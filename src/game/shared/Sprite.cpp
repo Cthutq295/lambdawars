@@ -799,6 +799,23 @@ int CSprite::DrawModel( int flags, const RenderableInstance_t &instance )
 	}
 
 	//Draw it
+#if defined( CLIENT_DLL ) && defined( HL2WARS_DLL )
+	extern ConVar cl_teamcolor_relationbased;
+	byte spriteR = GetRenderColorR();
+	byte spriteG = GetRenderColorG();
+	byte spriteB = GetRenderColorB();
+	if ( cl_teamcolor_relationbased.GetBool() )
+	{
+		C_BaseEntity *pAttachEnt = m_hAttachedToEntity.Get();
+		if ( pAttachEnt && pAttachEnt->GetOwnerNumber() >= 2 )
+		{
+			Vector vColor = pAttachEnt->GetTeamColor( true );
+			spriteR = (byte)( vColor.x * 255.0f );
+			spriteG = (byte)( vColor.y * 255.0f );
+			spriteB = (byte)( vColor.z * 255.0f );
+		}
+	}
+#endif
 	int drawn = DrawSprite( 
 		this,
 		GetModel(), 
@@ -810,9 +827,15 @@ int CSprite::DrawModel( int flags, const RenderableInstance_t &instance )
 		GetRenderMode(),		// rendermode
 		GetRenderFX(),
 		(float)( GetRenderBrightness() * instance.m_nAlpha ) * ( 1.0f / 255.0f ) + 0.5f,	// alpha
+#if defined( CLIENT_DLL ) && defined( HL2WARS_DLL )
+		spriteR,
+		spriteG,
+		spriteB,
+#else
 		GetRenderColorR(),
 		GetRenderColorG(),
 		GetRenderColorB(),
+#endif
 		renderscale,			// sprite scale
 		GetHDRColorScale()		// HDR Color Scale
 		);

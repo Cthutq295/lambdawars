@@ -4,7 +4,9 @@
 //
 //=============================================================================
 
+#include "tier1/KeyValues.h"
 #include "cbase.h"
+#include "src_cef_compat.h"
 #include "src_cef_local_handler.h"
 
 #include <filesystem.h>
@@ -28,14 +30,14 @@ CefRefPtr<CefResourceHandler> LocalSchemeHandlerFactory::Create(CefRefPtr<CefBro
 											const CefString& scheme_name,
 											CefRefPtr<CefRequest> request)
 {
-	CefRefPtr<CefResourceHandler> pResourceHandler = NULL;
+	CefRefPtr<CefResourceHandler> pResourceHandler = nullptr;
 
 	CefURLParts parts;
 	CefParseURL(request->GetURL(), parts);
 
 	if( CefString(&parts.path).size() < 2 )
 	{
-		return NULL;
+		return nullptr;
 	}
 
 	char path[MAX_PATH];
@@ -48,7 +50,7 @@ CefRefPtr<CefResourceHandler> LocalSchemeHandlerFactory::Create(CefRefPtr<CefBro
 		V_strcat( path, "index.html", sizeof(path) );
 	}
 
-	if( filesystem->FileExists( path, NULL ) )
+	if( filesystem->FileExists( path, nullptr ) )
 	{
 		const char *pExtension = V_GetFileExtension( path );
 
@@ -59,12 +61,12 @@ CefRefPtr<CefResourceHandler> LocalSchemeHandlerFactory::Create(CefRefPtr<CefBro
 				request->GetResourceType() );
 		}
 
-		CUtlBuffer buf( 0, filesystem->Size( path, NULL ) );
-		if( filesystem->ReadFile( path, NULL, buf ) )
+		CUtlBuffer buf( 0, filesystem->Size( path, nullptr ) );
+		if( filesystem->ReadFile( path, nullptr, buf ) )
 		{
 			CefRefPtr<CefStreamReader> stream =
 				CefStreamReader::CreateForData( buf.Base(), buf.TellPut() );
-			if( stream != NULL ) 
+			if( stream != nullptr ) 
 			{
 				pResourceHandler = new CefStreamResourceHandler( CefGetMimeType(pExtension), stream );
 			}

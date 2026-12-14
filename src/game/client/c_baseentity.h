@@ -652,7 +652,7 @@ public:
 
 	// ID Target handling
 	virtual bool					IsValidIDTarget( void ) { return false; }
-	virtual char					*GetIDString( void ) { return ""; };
+	virtual char					*GetIDString( void ) { return (char *)""; };
 
 	// See CSoundEmitterSystem
 	void	EmitSound( const char *soundname, float soundtime = 0.0f, float *duration = NULL );  // Override for doing the general case of CPASAttenuationFilter( this ), and EmitSound( filter, entindex(), etc. );
@@ -1934,6 +1934,8 @@ private:
 	Vector m_vCurTeamColor; // Current used team color
 	Vector m_vTargetTeamColor; // Current target team color
 	bool m_bUseRelationBasedTeamColor;
+	int m_nTeamColorVersion;
+	int m_nLastLocalOwnerNumber;
 	bool m_bCheckTeamColor;
 	float m_fTeamColorLastUpdateFrame;
 
