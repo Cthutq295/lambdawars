@@ -25,11 +25,26 @@ ConVar glow_outline_effect_width( "glow_outline_width", "6.0f", GLOW_FCVAR_FLAGS
 ConVar glow_outline_effect_dim( "glow_outline_dim", "1.0f", GLOW_FCVAR_FLAGS, "" );
 ConVar glow_outline_effect_luminance( "glow_outline_luminance", "0.8f", GLOW_FCVAR_FLAGS, "" );
 
-// Cap studio glow draws to match unitglow's 100→icon budget. 0 = unlimited.
+// Cap studio glow draws to match unitglow's 100 -> icon budget. 0 = unlimited.
 #ifdef HL2WARS_DLL
 ConVar glow_outline_max_draw( "glow_outline_max_draw", "100", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+
+static bool GlowObject_IsInView( C_BaseEntity *pEnt )
+{
+	if ( !pEnt )
+		return false;
+
+	Vector vMins, vMaxs;
+	pEnt->GetRenderBoundsWorldspace( vMins, vMaxs );
+	return !engine->CullBox( vMins, vMaxs );
+}
 #else
 ConVar glow_outline_max_draw( "glow_outline_max_draw", "0", GLOW_FCVAR_FLAGS, "Max glow objects drawn per frame (0 = unlimited)." );
+
+static bool GlowObject_IsInView( C_BaseEntity *pEnt )
+{
+	return pEnt != NULL;
+}
 #endif
 
 CGlowObjectManager g_GlowObjectManager;
@@ -121,6 +136,9 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
 			continue;
 
+		if ( !GlowObject_IsInView( m_GlowObjectDefinitions[i].m_hEntity.Get() ) )
+			continue;
+
 		if ( nMaxDraw > 0 && nDrawn >= nMaxDraw )
 			break;
 		++nDrawn;
@@ -182,6 +200,9 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++ i )
 	{
 		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
+			continue;
+
+		if ( !GlowObject_IsInView( m_GlowObjectDefinitions[i].m_hEntity.Get() ) )
 			continue;
 
 		if ( nMaxDraw > 0 && iNumGlowObjects >= nMaxDraw )
@@ -246,10 +267,18 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 	}
 
 	// Need to do a 2nd pass to warm stencil for objects which are rendered only when occluded
+	int nPass2Seen = 0;
 	for ( int i = 0; i < m_GlowObjectDefinitions.Count(); ++ i )
 	{
 		if ( m_GlowObjectDefinitions[i].IsUnused() || !m_GlowObjectDefinitions[i].ShouldDraw( nSplitScreenSlot ) )
 			continue;
+
+		if ( !GlowObject_IsInView( m_GlowObjectDefinitions[i].m_hEntity.Get() ) )
+			continue;
+
+		if ( nMaxDraw > 0 && nPass2Seen >= nMaxDraw )
+			break;
+		++nPass2Seen;
 
 		// Full bloom rendered objects should not be stenciled out here
 		if ( m_GlowObjectDefinitions[i].m_bFullBloomRender )
