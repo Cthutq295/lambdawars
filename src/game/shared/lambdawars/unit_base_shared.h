@@ -254,6 +254,7 @@ public:
 	virtual void		UpdateClientSideAnimation();
 	virtual float		LastBoneChangedTime();
 	float				GetClientAnimInterval() const { return m_flClientAnimInterval; }
+	float				GetLastBoneChangedTime() const { return m_flLastBoneChangedTime; }
 
 	virtual void		OnActiveWeaponChanged() {}
 

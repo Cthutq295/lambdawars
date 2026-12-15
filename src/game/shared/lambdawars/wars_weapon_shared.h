@@ -50,6 +50,7 @@ public:
 	virtual bool			DispatchMuzzleEffect( const char *options, bool isFirstPerson );
 
 	virtual void			EnsureCorrectRenderingModel();
+	virtual float			LastBoneChangedTime();
 #else
 	DECLARE_SERVERCLASS();
 	DECLARE_DATADESC();

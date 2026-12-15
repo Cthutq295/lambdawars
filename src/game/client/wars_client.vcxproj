@@ -981,6 +981,7 @@ cscript //nologo ..\..\dllcopy.wsf "$(TargetDir)/$(TargetName).pdb" "$(TargetNam
     <ClCompile Include="lambdawars\c_wars_jukebox.cpp" />
     <ClCompile Include="lambdawars\c_wars_lesson.cpp" />
     <ClCompile Include="lambdawars\c_wars_weapon.cpp" />
+    <ClCompile Include="lambdawars\wars_bone_cache_client.cpp" />
     <ClCompile Include="lambdawars\hl2wars_backgroundpanel.cpp" />
     <ClCompile Include="lambdawars\hl2wars_baseminimap.cpp" />
     <ClCompile Include="lambdawars\hl2wars_fx_impacts.cpp" />
@@ -1808,6 +1809,7 @@ cscript //nologo ..\..\dllcopy.wsf "$(TargetDir)/$(TargetName).pdb" "$(TargetNam
     <ClInclude Include="lambdawars\unit_particle_cap.h" />
     <ClInclude Include="lambdawars\c_wars_jukebox.h" />
     <ClInclude Include="lambdawars\c_wars_weapon.h" />
+    <ClInclude Include="lambdawars\wars_bone_cache_client.h" />
     <ClInclude Include="lambdawars\hl2wars_backgroundpanel.h" />
     <ClInclude Include="lambdawars\hl2wars_baseminimap.h" />
     <ClInclude Include="lambdawars\hl2wars_hud_chat.h" />

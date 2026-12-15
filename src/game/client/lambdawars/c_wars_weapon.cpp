@@ -12,6 +12,7 @@
 #include "c_hl2wars_player.h"
 #include "eventlist.h"
 #include "input.h"
+#include "wars_bone_cache_client.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -310,4 +311,8 @@ bool CWarsWeapon::DispatchMuzzleEffect( const char *options, bool isFirstPerson 
 		return false;
 
 	return BaseClass::DispatchMuzzleEffect( options, isFirstPerson );
+}
+float C_WarsWeapon::LastBoneChangedTime()
+{
+	return WarsBoneCache_WeaponLastBoneChangedTime( this, m_BoneAccessor.GetReadableBones() != 0 );
 }

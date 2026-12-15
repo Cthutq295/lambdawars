@@ -23,6 +23,7 @@
 #include "networkstringtable_clientdll.h"
 
 #include "unit_baseanimstate.h"
+#include "wars_bone_cache_client.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -496,23 +497,7 @@ void CUnitBase::UpdateClientSideAnimation()
 
 float CUnitBase::LastBoneChangedTime()
 {
-	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || m_bLastAnimCapExempt )
-		return FLT_MAX;
-
-	const Vector &curOrigin = GetRenderOrigin();
-	const QAngle &curAngles = GetRenderAngles();
-	const int curSeq = GetSequence();
-	if ( curOrigin != m_vLastBoneOrigin || curAngles != m_angLastBoneAngles || curSeq != m_nLastBoneSequence )
-	{
-		m_vLastBoneOrigin = curOrigin;
-		m_angLastBoneAngles = curAngles;
-		m_nLastBoneSequence = curSeq;
-		m_flLastBoneChangedTime = gpGlobals->curtime;
-	}
-
-	// SetupBones checks (LastBoneChangedTime() >= m_flLastBoneSetupTime).
-	// Return curtime on the frame bones changed, and slightly older on skipped frames so cached bones are reused.
-	return ( m_flLastBoneChangedTime >= gpGlobals->curtime ) ? gpGlobals->curtime : ( m_flLastBoneChangedTime - 0.001f );
+	return WarsBoneCache_UnitLastBoneChangedTime( this, m_flLastBoneChangedTime, m_vLastBoneOrigin, m_angLastBoneAngles, m_nLastBoneSequence, m_bLastAnimCapExempt, m_BoneAccessor.GetReadableBones() != 0 );
 }
 
 //-----------------------------------------------------------------------------
