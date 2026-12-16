@@ -406,6 +406,10 @@ static bool Unit_IsInViewFrustum( CUnitBase *pUnit )
 
 	Vector vMins, vMaxs;
 	pUnit->CollisionProp()->WorldSpaceAABB( &vMins, &vMaxs );
+	Vector vRenderMins, vRenderMaxs;
+	pUnit->GetRenderBoundsWorldspace( vRenderMins, vRenderMaxs );
+	VectorMin( vMins, vRenderMins, vMins );
+	VectorMax( vMaxs, vRenderMaxs, vMaxs );
 	return engine->IsBoxVisible( vMins, vMaxs ) && !engine->CullBox( vMins, vMaxs );
 }
 
