@@ -255,6 +255,7 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 				m_UnitType = AllocPooledString( unittype );
 			
 				OnUnitTypeChanged(old_unittype);
+				m_flLastClientAnimTime = -1.0f;
 			}
 			else
 			{
@@ -282,6 +283,7 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 	{
 		OnActiveWeaponChanged();
 		m_hOldActiveWeapon = GetActiveWeapon();
+		m_flLastClientAnimTime = -1.0f;
 	}
 
 	// Check for enemy, make sure we are hating on the client (for correct effects)
@@ -455,14 +457,23 @@ void CUnitBase::UpdateClientSideAnimation()
 	{
 		const float flStep = 1.0f / flMaxFps;
 		if ( m_flLastClientAnimTime < 0.0f || gpGlobals->curtime < m_flLastClientAnimTime )
-			m_flLastClientAnimTime = gpGlobals->curtime - fmodf( (float)entindex() * 0.0073f, flStep );
+		{
+			if ( IsDormant() || IsEffectActive( EF_NODRAW ) )
+				return;
 
-		const float dt = gpGlobals->curtime - m_flLastClientAnimTime;
-		if ( dt < flStep )
-			return;
+			const float flPhase = fmodf( (float)entindex() * 0.0073f, flStep );
+			m_flLastClientAnimTime = Max( 0.0f, gpGlobals->curtime - flPhase );
+			m_flClientAnimInterval = gpGlobals->frametime;
+		}
+		else
+		{
+			const float dt = gpGlobals->curtime - m_flLastClientAnimTime;
+			if ( dt < flStep )
+				return;
 
-		m_flLastClientAnimTime = gpGlobals->curtime;
-		m_flClientAnimInterval = clamp( dt, 0.0f, Max( 0.2f, 2.0f * flStep ) );
+			m_flLastClientAnimTime = gpGlobals->curtime;
+			m_flClientAnimInterval = clamp( dt, 0.0f, Max( 0.2f, 2.0f * flStep ) );
+		}
 	}
 	else
 	{

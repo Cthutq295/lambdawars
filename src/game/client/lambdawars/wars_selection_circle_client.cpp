@@ -81,7 +81,8 @@ void WarsSelectionCircle_RenderAtlas( IMatRenderContext *pRenderContext, const S
 
 	const float flPulseT = fmodf( gpGlobals->curtime * 0.65f, 1.0f );
 	const float flPulseScale = 0.92f * ( 1.0f - flPulseT );
-	const unsigned char nPulseAlpha = (unsigned char)( 150.0f * ( 1.0f - flPulseT ) );
+	const float flPulseAlphaCurve = clamp( ( flPulseT * sinf( flPulseT * M_PI ) ) / 0.58f, 0.0f, 1.0f );
+	const unsigned char nPulseAlpha = (unsigned char)( 180.0f * flPulseAlphaCurve );
 	const bool bDrawPulse = ( flPulseScale > 0.05f && nPulseAlpha > 4 );
 	const int nQuadsPerUnit = bDrawPulse ? 2 : 1;
 	const int nMaxUnitsPerBatch = 1024;
