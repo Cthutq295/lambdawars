@@ -11,6 +11,7 @@
 #include "model_types.h"
 #include "cdll_bounded_cvars.h"
 #include "glow_outline_effect.h"
+#include "wars_unit_health_sync_client.h"
 
 #include <vgui_controls/Controls.h>
 #include <vgui/ISurface.h>
@@ -301,6 +302,8 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 			m_bForcedEnemyHate = true;
 		}
 	}
+
+	WarsUnitHealthSync_OnDataChanged( this, updateType );
 
 	// Health changed?
 	if( m_iHealth != m_iOldHealth )
