@@ -367,7 +367,7 @@ bool CUnitBase::ShouldDraw( void )
 }
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
-ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "30", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
+ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "60", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
 
 // off-view units always step at the fixed reduced rate below
 // (they are not visible, so crowd size does not matter), in-view units keep
