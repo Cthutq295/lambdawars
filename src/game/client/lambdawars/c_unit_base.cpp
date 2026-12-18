@@ -11,12 +11,14 @@
 #include "model_types.h"
 #include "cdll_bounded_cvars.h"
 #include "glow_outline_effect.h"
+#include "wars_unit_health_sync_client.h"
 
 #include <vgui_controls/Controls.h>
 #include <vgui/ISurface.h>
 #include <vgui/IScheme.h>
 
 #include "c_hl2wars_player.h"
+#include "hl2wars_shareddefs.h"
 #include "hl2wars_util_shared.h"
 #include "iinput.h"
 #include "networkstringtable_clientdll.h"
@@ -253,6 +255,7 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 				m_UnitType = AllocPooledString( unittype );
 			
 				OnUnitTypeChanged(old_unittype);
+				m_flLastClientAnimTime = -1.0f;
 			}
 			else
 			{
@@ -280,6 +283,7 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 	{
 		OnActiveWeaponChanged();
 		m_hOldActiveWeapon = GetActiveWeapon();
+		m_flLastClientAnimTime = -1.0f;
 	}
 
 	// Check for enemy, make sure we are hating on the client (for correct effects)
@@ -300,6 +304,8 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 			m_bForcedEnemyHate = true;
 		}
 	}
+
+	WarsUnitHealthSync_OnDataChanged( this, updateType );
 
 	// Health changed?
 	if( m_iHealth != m_iOldHealth )
@@ -361,7 +367,7 @@ bool CUnitBase::ShouldDraw( void )
 }
 
 ConVar cl_unit_interp_rate( "cl_unit_interp_rate", "0.1", FCVAR_NONE, "Interpolation for units client side." );
-ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "30", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
+ConVar cl_unit_anim_fps( "cl_unit_anim_fps", "60", FCVAR_ARCHIVE, "Max animation/bone update FPS for units and buildings (0 = every frame)." );
 
 // off-view units always step at the fixed reduced rate below
 // (they are not visible, so crowd size does not matter), in-view units keep
@@ -383,26 +389,35 @@ static int s_nInViewFrame = -1;
 static int s_nUnitsInViewThisFrame = 0;
 static int s_nUnitsInViewLastFrame = 0;
 
-static void UnitCrowd_NoteInViewUnit()
+static void UnitCrowd_AdvanceFrame()
 {
 	if ( s_nInViewFrame != gpGlobals->framecount )
 	{
-		s_nUnitsInViewLastFrame = s_nUnitsInViewThisFrame;
+		s_nUnitsInViewLastFrame = ( gpGlobals->framecount - s_nInViewFrame == 1 ) ? s_nUnitsInViewThisFrame : 0;
 		s_nUnitsInViewThisFrame = 0;
 		s_nInViewFrame = gpGlobals->framecount;
 	}
-	++s_nUnitsInViewThisFrame;
 }
 
 static bool Unit_IsInViewFrustum( CUnitBase *pUnit )
 {
+	if ( pUnit->IsDormant() || !pUnit->ShouldDraw() )
+		return false;
+
 	Vector vMins, vMaxs;
 	pUnit->CollisionProp()->WorldSpaceAABB( &vMins, &vMaxs );
-	return engine->IsBoxVisible( vMins, vMaxs );
+	Vector vRenderMins, vRenderMaxs;
+	pUnit->GetRenderBoundsWorldspace( vRenderMins, vRenderMaxs );
+	VectorMin( vMins, vRenderMins, vMins );
+	VectorMax( vMaxs, vRenderMaxs, vMaxs );
+	return engine->IsBoxVisible( vMins, vMaxs ) && !engine->CullBox( vMins, vMaxs );
 }
 
 static bool Unit_IsAnimCapExempt( CUnitBase *pUnit )
 {
+	if ( pUnit->GetCollisionGroup() == WARS_COLLISION_GROUP_BUILDING )
+		return false;
+
 	const float flRadius = cl_unit_anim_exempt_radius.GetFloat();
 	return flRadius > 0.0f && pUnit->CollisionProp()->BoundingRadius2D() > flRadius;
 }
@@ -412,17 +427,20 @@ static bool Unit_IsAnimCapExempt( CUnitBase *pUnit )
 //-----------------------------------------------------------------------------
 void CUnitBase::UpdateClientSideAnimation()
 {
+	UnitCrowd_AdvanceFrame();
+
 	const bool bLocalControlled = ( GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() );
 
-	// Possessed units and large units in view (strider etc.) animate at full
-	// rate. Off-view units step at the fixed reduced rate; in-view units
-	// keep the flat cap, dropping to cl_unit_anim_inview_fps when the
-	// in-view crowd is big.
+	// Possessed units and large non-building units in view (strider etc.) animate
+	// at full rate. Off-view, dormant, and FOW-hidden units step at the fixed
+	// reduced rate; in-view units keep the flat cap, dropping to
+	// cl_unit_anim_inview_fps when the in-view crowd is big.
 	const bool bInView = bLocalControlled || Unit_IsInViewFrustum( this );
-	if ( bInView )
-		UnitCrowd_NoteInViewUnit();
+	if ( bInView && GetCollisionGroup() != WARS_COLLISION_GROUP_BUILDING )
+		++s_nUnitsInViewThisFrame;
 
 	const bool bCapExempt = bLocalControlled || ( bInView && Unit_IsAnimCapExempt( this ) );
+	m_bLastAnimCapExempt = bCapExempt;
 
 	float flMaxFps = cl_unit_anim_fps.GetFloat();
 	if ( flMaxFps > 0.0f )
@@ -443,14 +461,23 @@ void CUnitBase::UpdateClientSideAnimation()
 	{
 		const float flStep = 1.0f / flMaxFps;
 		if ( m_flLastClientAnimTime < 0.0f || gpGlobals->curtime < m_flLastClientAnimTime )
-			m_flLastClientAnimTime = gpGlobals->curtime - fmodf( (float)entindex() * 0.0073f, flStep );
+		{
+			if ( IsDormant() || IsEffectActive( EF_NODRAW ) )
+				return;
 
-		const float dt = gpGlobals->curtime - m_flLastClientAnimTime;
-		if ( dt < flStep )
-			return;
+			const float flPhase = fmodf( (float)entindex() * 0.0073f, flStep );
+			m_flLastClientAnimTime = Max( 0.0f, gpGlobals->curtime - flPhase );
+			m_flClientAnimInterval = gpGlobals->frametime;
+		}
+		else
+		{
+			const float dt = gpGlobals->curtime - m_flLastClientAnimTime;
+			if ( dt < flStep )
+				return;
 
-		m_flLastClientAnimTime = gpGlobals->curtime;
-		m_flClientAnimInterval = clamp( dt, 0.0f, Max( 0.2f, 2.0f * flStep ) );
+			m_flLastClientAnimTime = gpGlobals->curtime;
+			m_flClientAnimInterval = clamp( dt, 0.0f, Max( 0.2f, 2.0f * flStep ) );
+		}
 	}
 	else
 	{
@@ -487,7 +514,7 @@ void CUnitBase::UpdateClientSideAnimation()
 
 float CUnitBase::LastBoneChangedTime()
 {
-	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || Unit_IsAnimCapExempt( this ) )
+	if ( cl_unit_anim_fps.GetFloat() <= 0.0f || GetCommander() == C_HL2WarsPlayer::GetLocalHL2WarsPlayer() || m_bLastAnimCapExempt )
 		return FLT_MAX;
 
 	const Vector &curOrigin = GetRenderOrigin();

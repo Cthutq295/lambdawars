@@ -1,4 +1,4 @@
-//====== Copyright © Sandern Corporation, All rights reserved. ===========//
+//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose: 
 //
@@ -11,6 +11,7 @@
 #include "c_hl2wars_player.h"
 #include "hl2wars_util_shared.h"
 #include "teamcolor_proxy.h"
+#include "wars_minimap_batch_client.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -165,6 +166,9 @@ void CBaseMinimap::FlashEntity( CBaseEntity *pEnt, float duration )
 //-----------------------------------------------------------------------------
 void CBaseMinimap::DrawEntityObjects()
 {
+	WarsMinimap_DrawEntityObjects( this, m_EntityObjects, minimap_outline_alpha.GetInt(), minimap_flash_scale.GetInt(), minimap_debug.GetBool() );
+	return;
+
 	int i, count;
 	Vector2D pos2d;
 	CBaseEntity *pEnt;

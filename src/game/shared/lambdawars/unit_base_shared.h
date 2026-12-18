@@ -1,4 +1,4 @@
-//====== Copyright ï¿½ Sandern Corporation, All rights reserved. ===========//
+//====== Copyright © Sandern Corporation, All rights reserved. ===========//
 //
 // Purpose:		Base Unit
 //
@@ -613,6 +613,7 @@ private:
 	Vector				m_vLastBoneOrigin;
 	QAngle				m_angLastBoneAngles;
 	int					m_nLastBoneSequence;
+	bool				m_bLastAnimCapExempt;
 
 	// Glow
 	CGlowObject *m_pTeamColorGlowEffect;
