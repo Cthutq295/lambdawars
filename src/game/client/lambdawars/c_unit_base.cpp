@@ -12,6 +12,7 @@
 #include "cdll_bounded_cvars.h"
 #include "glow_outline_effect.h"
 #include "wars_unit_health_sync_client.h"
+#include "wars_unit_datachanged_client.h"
 
 #include <vgui_controls/Controls.h>
 #include <vgui/ISurface.h>
@@ -314,6 +315,8 @@ void CUnitBase::OnDataChanged( DataUpdateType_t updateType )
 			m_fLastTakeDamageTime = gpGlobals->curtime;
 		m_iOldHealth = m_iHealth;
 	}
+
+	WarsUnitDataChanged_OnCreated( this, updateType );
 }
 
 //-----------------------------------------------------------------------------
